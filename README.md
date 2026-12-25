@@ -1,1 +1,161 @@
-# AI-Powered-Job-Market-Intelligence-Skill-Demand-Forecasting-Platform
+# TalentTrend AI
+
+TalentTrend AI is a React and FastAPI workspace for exploring stored job listings, skill mentions, comparable salary groups, forecasts and career guidance. PostgreSQL holds the application data. The optional Gemini integration uses local career guides and database evidence.
+
+## Hosted app
+
+[Open TalentTrend AI](https://talenttrend-ai-tauqueer.vercel.app/) · [Browse the API](https://talenttrend-api-tauqueer.onrender.com/docs)
+
+Vercel builds `frontend/` with Vite. Leave `VITE_API_URL` unset so `frontend/vercel.json` can forward `/api` requests to Render on the same browser origin. When moving hosts, change the rewrite destination and the API's allowed origin together.
+
+Render runs one FastAPI worker from `backend/` on Python 3.12. Build with `pip install -r requirements-render.txt` and start with `uvicorn app.main:app --host 0.0.0.0 --port $PORT`. Check `/api/health` for liveness and `/api/ready` for database connectivity. The free instance can take a minute to wake after inactivity.
+
+- Set `ENVIRONMENT=production`, a random `JWT_SECRET_KEY`, and `CORS_ORIGINS` as a JSON array containing the HTTPS frontend origin. Use the hosting service's secret settings for credentials.
+- Set `DATABASE_URL` to a pooled Neon connection using the `postgresql+psycopg://` scheme and TLS. Before deploying schema changes, run `python -m alembic upgrade head` from `backend/` with a direct, non-pooled owner URL in `MIGRATION_DATABASE_URL`. Keep this variable out of the running web service.
+- The hosted app uses stored listings and keyword retrieval from the career guides. Live providers, scheduled ingestion, demo records and Gemini are disabled by default on this deployment. Local development with the full dependency set also supports semantic retrieval.
+
+## Using the app
+
+- The public overview at `/` shows the current collection. Select any metric to chart it. Compare companies with listing counts, switch time intervals and export the selected range as CSV. Date presets end on the last collection date. The chart omits unobserved periods.
+- Use Ctrl K to search the job library. Select a skill or location to drill down. Job details identify excerpts and link to the original listing. Stored search works when external accounts are offline.
+- Sign in for `/dashboard`, saved jobs, profile editing, skill-gap analysis, password changes and persistent conversations. Public analytics, forecasts and local assistant answers remain available without an account. Only an administrator can train forecasts.
+- The latest validation results and limitations are in [TEST_REPORT.md](TEST_REPORT.md). [ARCHITECTURE.md](ARCHITECTURE.md) describes the original design.
+
+## Local setup
+
+Use Python 3.12, Node.js 20 or newer, npm and PostgreSQL. An existing local PostgreSQL server works. For a new installation, Docker Compose can provision the database. Copy `.env.example` to `.env` only if the file is missing. Match the PostgreSQL settings to `DATABASE_URL` and use a strong password. Use a random `JWT_SECRET_KEY` of at least 32 bytes. Development has a process-local fallback. Production requires an explicit key and HTTPS.
+
+Run the backend from the project root in PowerShell.
+
+```powershell
+# For a new Docker database only
+docker compose up -d db
+
+Set-Location backend
+# Create the environment once
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Run the frontend from the project root in a second terminal.
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open [the app](http://127.0.0.1:5173/) or the address printed by Vite. The development and preview servers proxy `/api` to `http://127.0.0.1:8000`. To use another backend, set `$env:API_PROXY` before starting Vite. Production needs a same-origin reverse proxy for `/api` and a history fallback to `index.html`, or an explicit `VITE_API_URL` and matching backend CORS and cookie settings. [API docs](http://127.0.0.1:8000/docs) list all operations.
+
+## Verification
+
+```powershell
+Push-Location backend
+.\.venv\Scripts\python.exe -m pytest -q
+Pop-Location
+Push-Location frontend
+npm.cmd test
+npm.cmd run build
+Pop-Location
+```
+
+## Assistant
+
+The first request to `GET /api/v1/assistant/status` warms retrieval and reports semantic, keyword or unavailable mode. The first load may take tens of seconds. The server reads Markdown, text and JSON guides from `backend/career_knowledge`. Restart the API after changing documents. A content fingerprint selects the local FAISS index. Its metadata must match the embedding model and index version. Documents use relative source identifiers. Keep private material outside this directory because guests can retrieve guide text.
+
+The default encoder is `sentence-transformers/all-MiniLM-L6-v2`. With `RAG_LOCAL_ONLY=true` the app uses the cached model or falls back to keyword search. On a fresh installation, set `RAG_LOCAL_ONLY=false` to allow a model download. If the model is unavailable, keyword search uses the same local guides. Guest requests to `POST /api/v1/assistant/public/messages` use local evidence without saving messages. Authenticated conversations use `/api/v1/assistant/sessions` and `/api/v1/assistant/sessions/{session_id}/messages`.
+
+For optional generated replies, configure `GEMINI_API_KEY`, `GEMINI_MODEL` and `GEMINI_FALLBACK_MODEL`. Signed-in questions and relevant evidence may be sent to Gemini. On a timeout or transient server failure the service can try the configured fallback model. If generation is unavailable the UI labels answers from local evidence. The status endpoint indicates configuration only. It does not send a Gemini request or verify quota.
+
+## Job and account APIs
+
+- `GET /api/v1/jobs/library` searches stored non-demo records. Filters include `q`, `skill`, `location`, `exact_location`, `start_date` and `end_date`.
+- `GET /api/v1/jobs/saved` lists the current account's saved jobs. PUT and DELETE on `/api/v1/jobs/saved/{job_id}` save and remove a bookmark.
+- `GET /api/v1/jobs` uses JSearch if enabled, then Adzuna, then explicitly enabled demo fixtures. Live searches require sign-in. Each provider has a separate persistence switch. Enable only providers you intend to use. JSearch uses `JSEARCH_API_KEY`, `JSEARCH_API_ENABLED` and `JSEARCH_PERSISTENCE_ALLOWED`.
+- `PUT /api/v1/auth/me/password` checks the current password and revokes refresh sessions. Existing access tokens remain valid until expiry. The browser holds access tokens in memory and rotates an HttpOnly refresh cookie.
+- `GET /api/health` checks the process and `GET /api/ready` checks database connectivity.
+
+## API reference
+
+- Liveness: `GET /api/health` (does not require the database)
+- Readiness: `GET /api/ready` (runs `SELECT 1` against the configured database)
+- Swagger UI: `GET /docs`; OpenAPI JSON: `GET /openapi.json`
+- Database migrations: `backend/migrations/versions/`
+- Authentication: `/api/v1/auth/register`, `/login`, `/refresh`, `/logout`, `/me`, `/me/profile`
+- Job search: `GET /api/v1/jobs?title=...&keywords=...&location=...&country=gb&page=1&page_size=20`
+- Stored job detail: `GET /api/v1/jobs/{job_id}`
+- Extracted skills: `GET /api/v1/jobs/{job_id}/skills`
+- Analytics: `/api/v1/analytics/{overview,skills,programming-languages,roles,locations,companies,salaries,experience,trends,emerging-skills}`
+- Skill-gap report: `POST /api/v1/skills/gap` (authenticated)
+- Demanded skill catalog: `GET /api/v1/skills` (actual non-demo job-skill records only)
+- Role skill comparison and co-occurrences: `/api/v1/analytics/skill-roles`, `/api/v1/analytics/skill-combinations`
+- Stored forecast series: `GET /api/v1/forecasts/skills/{skill_id}`
+- Admin-only training/evaluation: `POST /api/v1/forecasts/skills/{skill_id}/train`
+- Scheduled Adzuna collection is disabled unless explicitly enabled and storage is permitted.
+
+## Skill extraction
+
+The reusable extractor is under `backend/app/nlp/`. It uses spaCy's English tokenizer and a versioned `PhraseMatcher` over the curated taxonomy in `taxonomy.py`; no Hugging Face model is used because this rule-based baseline has not been shown to benefit from one. The cleaner removes markup, links, control characters, and formatting while preserving technical punctuation such as `C++`, `C#`, `.NET`, and `Node.js`. Aliases normalize to canonical taxonomy names and categories. Extraction stores canonical `Skills` and one `JobSkills` association per job/skill, with extractor version and method. Reprocessing replaces stale associations.
+
+New ingestion and the reprocessing scripts use full descriptions when available and only the title when the description is missing or a snippet. The latter is marked `title_only`. Earlier records may contain multi-field matches from titles, excerpts and categories. These records are preserved. To preview the current extraction policy from `backend`, run `.\.venv\Scripts\python.exe -m scripts.reprocess_job_skills`. Adding `--apply` replaces stored job-skill associations in one transaction. Back up the database first. Skill mentions indicate text matches and do not establish mandatory requirements.
+
+The manually labelled fixture is `backend/tests/fixtures/skill_extraction_cases.json`. Run the evaluation with:
+
+```powershell
+cd backend
+py -m app.nlp.evaluation
+```
+
+Measured on the current **29-case, manually authored synthetic fixture**: 78 true positives, 0 false positives, 0 false negatives; precision 1.0000, recall 1.0000, F1 1.0000. These scores describe only this small curated fixture, which was authored around the implemented taxonomy; they are not a production accuracy claim. A representative, independently labelled job-description corpus with ambiguous negatives and domain diversity is required for a meaningful generalization estimate.
+
+## Market analytics
+
+Analytics use persisted, non-demo `Jobs`, `Companies`, and `JobSkills` rows only. Demo fixtures are explicitly excluded. The services use SQL filtering and grouped skill/company counts; Pandas/NumPy are used for distributions, salary quartiles, and weekly/monthly time buckets. No analytics migration or snapshot table is needed for these live aggregates.
+
+| Endpoint | Data returned |
+|---|---|
+| `GET /api/v1/analytics/overview` | Filtered job count, distinct companies with matching listings, jobs with extracted skill data, and measured extraction coverage. |
+| `GET /api/v1/analytics/skills` | Most demanded canonical skills from `JobSkills`; optional `category` and `limit`. |
+| `GET /api/v1/analytics/programming-languages` | Skill demand restricted to the taxonomy's Programming Languages category. |
+| `GET /api/v1/analytics/roles` | Listing counts by exact posted title. |
+| `GET /api/v1/analytics/locations` | Listing counts by reported location plus missing-location count. |
+| `GET /api/v1/analytics/companies` | Listing counts by company plus unattributed listing count. |
+| `GET /api/v1/analytics/salaries` | Salary distributions separated by currency, pay period, and source predicted flag; missing salary count included. |
+| `GET /api/v1/analytics/experience` | Inferred level counts with explicit labels and an Unspecified bucket. |
+| `GET /api/v1/analytics/trends` | Daily, weekly or monthly counts based on `posted_at`; undated rows are excluded from the series and counted separately. |
+| `GET /api/v1/analytics/emerging-skills` | Skill-count changes between equal adjacent date windows, with both job and skill-bearing sample sizes. Returns `insufficient_history` until the configured minimum skill-bearing job count exists in both windows. |
+
+All endpoints accept `location`, `role`, `experience_level` (`entry`, `mid`, `senior`, `lead`, `executive`, `unspecified`), `start_date`, and `end_date`. Dates are inclusive and apply to `posted_at`; rows without a posting date remain visible in the undated count but cannot enter a date-bounded sample or trend.
+
+Experience level is **inferred**, not a stored source field: explicit seniority words in the title or a non-snippet description are classified; years-of-experience thresholds are not guessed. Salary metrics never combine currencies or pay periods. Median/quartiles use a per-job midpoint when both salary bounds exist, otherwise the single reported bound. Values remain grouped by currency, pay period, and predicted/unknown status, and every response includes sample size, requested/observed date range, and applied filters.
+
+Analytics endpoints are tested with seeded relational database records in SQLite, including an explicit demo row that is verified as excluded. This verifies SQLAlchemy query behavior and response structure locally; Read-only local checks also exercise PostgreSQL.
+
+## Skill analysis and forecasting
+
+`POST /api/v1/skills/gap` requires an authenticated user and a target role. `existing_skills` may be supplied in the request or taken from the user's saved profile skills. Required skills come from actual `JobSkills` links on non-demo jobs whose posted title matches the target-role query. The response includes role-job and skill-bearing sample sizes, matched and missing skills, per-skill job counts/share, and a sample-relative priority. Sparse role data is labelled `insufficient_role_data`.
+
+`GET /api/v1/analytics/skill-roles` compares extracted skill demand by exact posted title; `/skill-combinations` counts pairs attached to the same actual job record. Neither relationship is a causal claim.
+
+Forecast endpoints separate the `historical` observation array from the `forecast` prediction array for charting. Weekly/monthly history is derived only from distinct, dated, non-demo `Jobs` joined to `JobSkills`. Missing calendar periods are not filled with zero: a discontinuous series returns `insufficient_history`. Defaults require 24 contiguous monthly observations or 52 contiguous weekly observations (`FORECAST_MIN_MONTHLY_OBSERVATIONS`, `FORECAST_MIN_WEEKLY_OBSERVATIONS`), and the horizon is capped by `FORECAST_MAX_HORIZON`.
+
+Forecast training is admin-only. It uses chronological train/validation/test splits, evaluates a last-value baseline, Prophet, and an XGBoost lag-feature model, and reports MAE/RMSE for validation and holdout test windows. A candidate is selected only when both metrics beat the baseline on both windows; otherwise the baseline is used and the result says `no_model_improvement`, or history insufficiency is returned with no predictions. Forecast rows persist frequency, selected model/version, training observation count/cutoff, metrics and prediction. `POST` returns observed and predicted points in separate arrays for visual distinction in a chart. Predictions are estimates, not guaranteed outcomes.
+
+The forecast view uses separate interactive SVG charts for observed history and predicted demand. Stored estimates are scoped to the latest training run. Its selector is populated only from the actual demanded-skill catalog. An empty catalog, absent forecast, or insufficient history is shown as a limitation state; the chart does not invent example observations.
+
+Local model tests use a deterministic generated series solely to test model execution and chronological selection. It is not job-market evidence and no metric from that fixture is represented as real-world model performance. Production forecasts will remain unavailable until the database contains enough contiguous actual job-skill observations.
+
+## Adzuna configuration and original provider notes
+
+Adzuna's official [search documentation](https://developer.adzuna.com/docs/search) documents `GET /v1/api/jobs/{country}/search/{page}`, `what`, `where`, `results_per_page`, and notes that descriptions may be snippets. Its [API overview](https://developer.adzuna.com/overview) requires `app_id` and `app_key` and documents the HTTPS API root. The official [API Terms of Service](https://developer.adzuna.com/docs/terms_of_service) permit personal job search, publishing listings, Jobsworth estimates, and personal/academic research. Other uses, including commercial analysis, resale, and lead generation, require written agreement. Commercial, government, or academic organizations have a 14-day coverage/quality/usability validation trial; using original or aggregated data for ongoing work beyond that purpose requires written consent. Published ads require an Adzuna label at least 116 x 23 pixels linking to Adzuna (or the relevant local domain). Exact request limits are shown in the account and may change; the public terms do not state a universal quota.
+
+Accordingly, live Adzuna mode defaults off, Adzuna persistence defaults off, and scheduled collection defaults off. The public terms reviewed do not grant a blanket job-data retention right or state a universal retention period. The API can return live search results transiently when explicitly enabled. Set `ADZUNA_PERSISTENCE_ALLOWED=true` only after confirming that your intended storage and downstream use are covered by your account/license or written permission. The request pacer defaults to 5 requests/minute as a conservative local setting, not as a claimed Adzuna quota; adjust it to the account limit. It is process-local, so run at most one collector per account until a shared distributed limiter is configured. API responses include required attribution dimensions/link metadata, but any UI/client displaying listings must render the Adzuna mark and link as required.
+
+The existing local `.env` uses Adzuna credentials that were exposed in prior workspace context. Do not use them; revoke/rotate them with Adzuna. The application accepts `ADZUNA_APP_ID` and legacy `ADZUNA_APPID`, but the live client is not called unless `ADZUNA_API_ENABLED=true`. No real Adzuna request was made while implementing or testing this stage.
+
+When API mode is off and `DEMO_DATA_ENABLED=true`, `GET /api/v1/jobs` returns fictional fixtures marked with `data_mode: "demo"`, `[DEMO]` titles, and a visible notice. No demo salary or market statistics are supplied. For live searches, pass `title`, `keywords`, `location`, `country`, `page`, and `page_size` query parameters. Persisted job detail is available by UUID at `GET /api/v1/jobs/{job_id}`.
+
+Scheduled collection requires all three settings: `JOB_COLLECTION_ENABLED=true`, `ADZUNA_API_ENABLED=true`, and `ADZUNA_PERSISTENCE_ALLOWED=true`. It runs through APScheduler at `JOB_COLLECTION_INTERVAL_HOURS` with the configured query/location. Keep a single collector instance per account; this stage uses process-local pacing and does not coordinate quotas between replicas.
+

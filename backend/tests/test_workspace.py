@@ -1,0 +1,254 @@
+"""Cross-route regressions. All writes use a fresh, isolated database."""
+from dataclasses import replace
+from datetime import date
+import logging
+
+from fastapi.testclient import TestClient
+import httpx
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.assistant.service import AssistantService
+from app.assistant.rag import RetrievedChunk
+from app.core.config import get_settings
+from app.core.exceptions import ApplicationError
+from app.core.logging import configure_logging
+from app.database.base import Base
+from app.database.session import get_db
+from app.forecasting.engine import ForecastPoint, ForecastResult
+from app.main import app
+from app.models import Skill
+from app.providers.adzuna import AdzunaClient
+from app.providers.base import ProviderJob
+from app.repositories.jobs import upsert_provider_jobs
+from app.routers import health
+from app.routers.v1 import assistant
+from app.services.forecasting import persist_forecasts
+from app.services.skills import extract_and_persist_job_skills
+
+
+class Guide:
+    retrieval_mode = "keyword"
+    def retrieve(self, query, top_k):
+        return [RetrievedChunk("guide", "career_document", "Local guide", "Prepare a portfolio.", 0)]
+
+
+class OfflineLLM:
+    def generate(self, **kwargs):
+        raise ApplicationError(502, "gemini_request_failed", "Offline")
+
+
+@pytest.fixture
+def workspace(monkeypatch):
+    for name in ("ADZUNA_API_ENABLED", "JSEARCH_API_ENABLED", "JOB_COLLECTION_ENABLED"):
+        monkeypatch.setenv(name, "false")
+    monkeypatch.setenv("DEMO_DATA_ENABLED", "true")
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-token-key-longer-than-32-bytes")
+    get_settings.cache_clear()
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    db = sessionmaker(engine, expire_on_commit=False, autoflush=False)
+
+    def override():
+        with db() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override
+    monkeypatch.setattr(health, "engine", engine)
+    monkeypatch.setattr(assistant, "get_assistant_service", lambda: AssistantService(rag=Guide(), llm=OfflineLLM()))
+    try:
+        with TestClient(app) as client:
+            yield client, db
+    finally:
+        app.dependency_overrides.clear()
+        get_settings.cache_clear()
+        engine.dispose()
+
+
+def account(client, email="review@example.com"):
+    result = client.post("/api/v1/auth/register", json={
+        "full_name": "Example", "password": "example-password-1", "email": email
+    })
+    assert result.status_code == 201
+    return {"Authorization": "Bearer " + result.json()["access_token"]}
+
+
+def seed(db):
+    jobs = [
+        ProviderJob(source="fixture", source_job_id=str(i), title="Python Engineer",
+                    description="SQL Docker Python", company_name="Example Ltd",
+                    country_code="gb", location="Leeds", description_is_snippet=i == 0,
+                    posted_at="2026-11-02T12:00:00Z", salary_min=salary,
+                    salary_currency=currency, salary_period=period, salary_is_predicted=predicted)
+        for i, (salary, currency, period, predicted) in enumerate([
+            (50000, "GBP", "year", False), (70000, "GBP", "year", False),
+            (25, "GBP", "hour", False), (120000, "USD", "year", True)
+        ])
+    ]
+    with db() as session:
+        rows = upsert_provider_jobs(session, jobs)
+        for job in rows:
+            extract_and_persist_job_skills(session, job.id)
+        return str(rows[0].id)
+
+
+def test_profile_skill_aliases_and_ingestion_share_identity(workspace):
+    client, db = workspace
+    auth = account(client)
+    path = "/api/v1/auth/me/profile"
+    for _ in range(2):
+        response = client.put(path, headers=auth, json={"skills": ["C++", "cpp", "C#", "python", "PYTHON"]})
+        assert response.status_code == 200
+        assert response.json()["skills"] == ["C#", "C++", "Python"]
+    job = seed(db)
+    mentions = client.get(f"/api/v1/jobs/{job}/skills").json()
+    assert [item["canonical_name"] for item in mentions] == ["Python"]
+    assert mentions[0]["extraction_method"] == "title_only"
+    gap = client.post("/api/v1/skills/gap", headers=auth, json={"target_role": "Engineer"})
+    assert gap.json()["matched_skills"] == ["Python"]
+    assert client.put(path, headers=auth, json={"skills": ["C#"]}).json()["skills"] == ["C#"]
+
+
+def test_private_bookmarks_and_library_search(workspace):
+    client, db = workspace
+    job = seed(db)
+    for term in ("SQL", "Example Ltd", "Python"):
+        page = client.get("/api/v1/jobs/library", params={"q": term, "location": "Leeds", "page_size": 2}).json()
+        assert len(page["jobs"]) == 2
+        assert page["total_results"] == (3 if term == "SQL" else 4)
+    assert client.get("/api/v1/jobs/library?skill=SQL").json()["total_results"] == 3
+    root = "/api/v1/jobs/saved"
+    path = f"{root}/{job}"
+    assert client.get(root).status_code == 401
+    alice = account(client)
+    bob = account(client, "other@example.com")
+    for _ in range(2):
+        assert client.put(path, headers=alice).status_code == 200
+    assert client.get(root, headers=bob).json() == []
+    assert client.delete(path, headers=bob).status_code == 204
+    assert [row["id"] for row in client.get(root, headers=alice).json()] == [job]
+    assert client.delete(path, headers=alice).status_code == 204
+    assert client.get(root, headers=alice).json() == []
+
+
+def test_password_update_revokes_refresh_sessions(workspace):
+    client, _ = workspace
+    auth = account(client)
+    path = "/api/v1/auth/me/password"
+    payload = {"current_password": "wrong", "new_password": "a-different-password"}
+    assert client.put(path, headers=auth, json=payload).status_code == 400
+    cookie = client.cookies.get("talenttrend_refresh")
+    payload["current_password"] = "example-password-1"
+    assert client.put(path, headers=auth, json=payload).status_code == 204
+    client.cookies.set("talenttrend_refresh", cookie)
+    assert client.post("/api/v1/auth/refresh").status_code == 401
+    assert client.post("/api/v1/auth/login", json={"email": "review@example.com", "password": payload["new_password"]}).status_code == 200
+
+
+def test_all_read_operations_and_salary_units(workspace):
+    client, db = workspace
+    job_id = seed(db)
+    auth = account(client)
+    session_id = client.post("/api/v1/assistant/sessions", headers=auth, json={}).json()["id"]
+    skill_id = client.get("/api/v1/skills").json()[0]["skill_id"]
+    paths = client.get("/openapi.json").json()["paths"]
+    for template, operations in paths.items():
+        if "get" not in operations:
+            continue
+        path = template.format(job_id=job_id, skill_id=skill_id, session_id=session_id)
+        response = client.get(path, headers=auth)
+        assert response.status_code == 200, path
+    summary = client.get("/api/v1/analytics/salaries").json()["verified_summary"]
+    assert summary["currency"] == "GBP" and summary["salary_period"] == "year"
+    assert summary["average_salary"] == 60000 and summary["valid_salary_records"] == 2
+    assert client.get("/api/v1/analytics/trends?interval=daily").json()["breakdown"] == [
+        {"period":"2026-11-02", "count":4, "companies":1, "locations":1, "skills":3}
+    ]
+    forecast = client.get(f"/api/v1/forecasts/skills/{skill_id}").json()
+    assert forecast["observations"] == len(forecast["historical"]) == 1
+
+
+def test_chat_falls_back_to_cited_evidence_and_preserves_history(workspace):
+    client, db = workspace
+    seed(db)
+    auth = account(client)
+    root = "/api/v1/assistant"
+    session_id = client.post(root + "/sessions", headers=auth, json={}).json()["id"]
+    path = root + "/sessions/" + session_id + "/messages"
+    sent = client.post(path, headers=auth, json={"content": "How can I build my portfolio?"})
+    answer = sent.json()["assistant_message"]
+    assert answer["model_name"] is None and answer["citations"][0]["source_id"] == "guide"
+    assert "portfolio" in answer["content"]
+    assert len(client.get(path, headers=auth).json()) == 2
+    assert client.post(path, headers=auth, json={"content": "  "}).status_code == 422
+    response = client.post(root + "/public/messages", json={"content":"Which skills are in demand for Python engineers?"})
+    assert "Python" in response.json()["answer"] and "4 matching" in response.json()["answer"]
+
+
+def test_shorter_forecast_does_not_inherit_prior_run(workspace):
+    client, db = workspace
+    with db() as s:
+        skill = Skill(canonical_name="Python", slug="python", aliases=[])
+        s.add(skill)
+        s.flush()
+        cutoff = date(2026, 6, 1)
+        batch = ForecastResult("forecasted","monthly",24,24,date(2024,7,1),cutoff,24,cutoff,
+                               "test","old",None,(),None,False,tuple(
+                                   ForecastPoint(date(2026,m,1),m) for m in (7,8,9)
+                               ),"test")
+        persist_forecasts(s, skill, batch)
+        persist_forecasts(s, skill, replace(batch,selected_model_version="new",
+                          forecasts=(ForecastPoint(date(2026,7,1),42),)))
+        result = client.get(f"/api/v1/forecasts/skills/{skill.id}").json()
+        assert result["model_version"] == "new"
+        assert result["forecast"] == [{"period":"2026-07-01","predicted_job_count":42}]
+
+
+def test_http_logs_omit_provider_credentials(caplog):
+    caplog.set_level(logging.INFO)
+    configure_logging()
+    with AdzunaClient(app_id="dummy-app-id",api_key="dummy-api-key",
+                      transport=httpx.MockTransport(lambda r: httpx.Response(200,json={"results":[]}))) as provider:
+        provider.search(country="gb", title="Test", keywords=None, location=None, page=1,page_size=5)
+    assert "dummy-app-id" not in caplog.text
+    assert "dummy-api-key" not in caplog.text
+
+
+def test_assistant_scopes_location_and_uses_forecast_history(workspace):
+    client, db = workspace
+    seed(db)
+    path = "/api/v1/assistant/public/messages"
+    result = client.post(path, json={"content": "Which skills are in demand in Leeds?"}).json()
+    assert "4 matching" in result["answer"]
+    result = client.post(path, json={"content": "Which skills are in demand in Boston?"}).json()
+    assert not result["citations"]
+    result = client.post(path, json={"content": "Forecast demand for Python"}).json()
+    assert "1 monthly" in result["answer"] and "No trained" in result["answer"]
+    assert result["citations"][0]["source_id"].startswith("forecasts/skills/")
+
+
+def test_library_exact_location_dates_and_literal_wildcards(workspace):
+    client, db = workspace
+    seed(db)
+    library = "/api/v1/jobs/library"
+    assert client.get(library, params={"location":"Lee","exact_location":True}).json()["total_results"] == 0
+    assert client.get(library, params={"location":"Lee"}).json()["total_results"] == 4
+    assert client.get(library, params={"start_date":"2026-11-03"}).json()["total_results"] == 0
+    assert client.get(library, params={"end_date":"2026-11-02"}).json()["total_results"] == 4
+    assert client.get("/api/v1/analytics/overview",params={"role":"%"}).json()["total_jobs"] == 0
+
+
+def test_rag_when_model_missing_uses_cited_keyword_matches(tmp_path, monkeypatch):
+    from app.assistant.rag import RAGDocument, RAGService
+    rag = RAGService(index_directory=tmp_path)
+
+    def unavailable():
+        raise OSError("offline")
+
+    monkeypatch.setattr(rag, "_get_embedder", unavailable)
+    rag.ingest([RAGDocument("sample", "guide", "Guide", "Practise a technical interview.")])
+    assert rag.retrieval_mode == "keyword"
+    assert rag.retrieve("interview")[0].source_id == "sample"
+    assert rag.retrieve("unrelated") == []

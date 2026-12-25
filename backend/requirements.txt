@@ -1,0 +1,4 @@
+-r requirements-base.txt
+xgboost>=2.1,<4.0
+pytest>=8.3,<9.0
+sentence-transformers>=3.0,<6.0

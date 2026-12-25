@@ -1,0 +1,311 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { StrictMode } from "react";
+import App from "./App";
+import { api, setAccessToken } from "./api/client";
+import { safeUrl } from "./components/Shared";
+
+const job = {
+  id: "abc",
+  source: "adzuna",
+  title: "Python Engineer",
+  company_name: "Example Labs",
+  location: "Leeds",
+  posted_at: "2026-12-02",
+  description: "Build data tools",
+  description_is_snippet: true,
+  source_url: "https://example.com",
+};
+const user = { id: 1, email: "tester@example.com", role: "user" };
+const token = { user, access_token: "abc" };
+const profile = {
+  skills: ["SQL"],
+  career_interests: [],
+  target_role: "Engineer",
+  full_name: "T Tester",
+};
+const metadata = { sample_size: 4 };
+let loggedIn, requests, saved, history, failNext;
+function route(path, method, data) {
+  if (path === "auth/refresh") return loggedIn ? token : null;
+  if (path === "auth/login" || path === "auth/register") {
+    loggedIn = true;
+    return token;
+  }
+  if (path === "auth/me/profile") return profile;
+  if (path === "auth/me/password" || path === "auth/logout") return {};
+  if (path === "jobs/saved") return saved;
+  if (path === "jobs/saved/abc") {
+    saved = method === "put" ? [job] : [];
+    return job;
+  }
+  if (path === "jobs/abc") return job;
+  if (path === "jobs/abc/skills")
+    return [{ canonical_name: "Python", extraction_method: "title_only" }];
+  if (path === "jobs/library" || path === "jobs")
+    return { jobs: [job], page_size: 12, total_results: 1 };
+  if (path === "analytics/data-sources")
+    return {
+      unique_jobs: 4,
+      last_successful_sync: "2026-12-03",
+      jobs_with_extracted_skills: 3,
+      usable_descriptions: 1,
+    };
+  if (path === "analytics/overview")
+    return {
+      countries: ["GB"],
+      total_jobs: 4,
+      total_companies: 2,
+      total_skills: 1,
+      total_locations: 2,
+      snippet_jobs: 3,
+      jobs_with_skill_data: 3,
+    };
+  if (path === "analytics/trends")
+    return {
+      breakdown: [1, 2, 3].map((n) => ({
+        period: "2026-12-0" + n,
+        count: n,
+        skills: n,
+        locations: 1,
+        companies: 2,
+      })),
+    };
+  if (path === "analytics/skills" || path === "analytics/programming-languages")
+    return {
+      metadata,
+      distribution: [{ skill: "Python", job_count: 3 }],
+      jobs_with_skill_data: 3,
+    };
+  if (path === "analytics/locations")
+    return { metadata, distribution: [{ label: "Leeds", count: 3 }] };
+  if (path === "analytics/salaries")
+    return {
+      metadata,
+      groups: [
+        {
+          sample_count: 1,
+          currency: "GBP",
+          salary_period: "year",
+          is_predicted: false,
+          median_representative_salary: 44000,
+        },
+        { sample_count: 3, currency: "Unspecified", salary_period: "hour" },
+      ],
+    };
+  if (path === "skills") return [{ skill_id: 1, skill: "Python" }];
+  if (path === "forecasts/skills/1")
+    return {
+      skill: "Python",
+      status: "insufficient_history",
+      historical: [{ period: "2026-12-01", observed_job_count: 6 }],
+      forecast: [],
+      required_observations: 24,
+    };
+  if (path === "skills/gap")
+    return {
+      target_role: "Engineer",
+      role_job_sample_size: 4,
+      role_skill_sample_size: 3,
+      matched_skills: ["SQL"],
+      missing_skills: [
+        { skill: "Python", priority: "high", demand_share: 0.5 },
+      ],
+      status: "ok",
+    };
+  if (path === "assistant/status")
+    return { retrieval: "semantic", guide_match: true };
+  if (path === "assistant/public/messages")
+    return {
+      answer: "Local answer",
+      citations: [{ title: "Guide", chunk_index: 0 }],
+    };
+  if (path === "assistant/sessions")
+    return method === "get" ? [{ id: 1, title: "Career question" }] : { id: 1 };
+  if (path === "assistant/sessions/1/messages") {
+    if (method === "post")
+      history = [
+        { role: "user", content: data.content },
+        {
+          role: "assistant",
+          content: "A cited answer",
+          citations: [{ title: "Guide", chunk_index: 0 }],
+        },
+      ];
+    return history;
+  }
+  throw Error("Unmocked " + path);
+}
+beforeEach(() => {
+  loggedIn = false;
+  requests = [];
+  saved = [];
+  history = [];
+  failNext = false;
+  window.scrollTo = vi.fn();
+  Element.prototype.scrollIntoView = vi.fn();
+  api.defaults.adapter = async (config) => {
+    const path = config.url.split("?")[0].replace("/api/v1/", "");
+    requests.push(config);
+    const data = route(
+      path,
+      config.method,
+      config.data && JSON.parse(config.data),
+    );
+    if (data === null || failNext === path) {
+      failNext = false;
+      throw {
+        response: {
+          status: data === null ? 401 : 503,
+          data: { error: { message: "Unavailable" } },
+        },
+        config,
+      };
+    }
+    return { data, status: 200, statusText: "OK", headers: {}, config };
+  };
+});
+afterEach(() => {
+  cleanup();
+  setAccessToken(null);
+});
+const start = (path, auth = false) => {
+  loggedIn = auth;
+  render(
+    <StrictMode>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>
+    </StrictMode>,
+  );
+  return userEvent.setup();
+};
+const button = (name) => screen.getByRole("button", { name });
+const heading = (name) => screen.findByRole("heading", { name, level: 1 });
+test("overview changes metrics and intervals without duplicate refresh", async () => {
+  const ui = start("/");
+  await screen.findByRole("button", { name: "Job listings 4" });
+  await ui.click(button(/Companies 2/));
+  await screen.findByText("Companies by posting date");
+  await ui.click(button("weekly"));
+  await screen.findByText(/observed weeks/);
+  expect(requests.filter((r) => r.url.endsWith("/refresh"))).toHaveLength(1);
+  await ui.selectOptions(screen.getByLabelText("Posting date range"), "30");
+  await waitFor(() =>
+    expect(requests.some((r) => r.url.includes("start_date=2026-11-04"))).toBe(
+      true,
+    ),
+  );
+});
+test("dashboard enforces authentication and returns after sign-in", async () => {
+  const ui = start("/dashboard");
+  await heading("Welcome back");
+  await ui.type(screen.getByLabelText("Email address"), user.email);
+  await ui.type(screen.getByLabelText("Password"), "sample-password");
+  await ui.click(button("Sign in"));
+  await heading("Market overview");
+});
+test("registration and password visibility", async () => {
+  const ui = start("/register");
+  await ui.type(screen.getByLabelText("Full name"), "Example User");
+  await ui.type(screen.getByLabelText("Email address"), user.email);
+  await ui.click(button("Show password"));
+  await ui.type(screen.getByLabelText("Password"), "sample-password");
+  await ui.click(button("Create account"));
+  await heading("Market overview");
+});
+test("global search opens the library and detail page", async () => {
+  const ui = start("/");
+  await ui.type(screen.getByLabelText(/Search jobs/), "Python{enter}");
+  await heading("Job explorer");
+  expect(requests.some((r) => r.url.includes("library?q=Python"))).toBe(true);
+  await ui.click(await screen.findByText(job.title));
+  await heading(job.title);
+  await screen.findByText("Provider excerpt");
+  expect(screen.getByText("Visit original listing").getAttribute("href")).toBe(
+    job.source_url,
+  );
+  expect(safeUrl("javascript:alert(0)")).toBe(null);
+});
+test("bookmarks can be saved, revisited and removed", async () => {
+  const ui = start("/jobs", true);
+  await screen.findByText(job.title);
+  await ui.click(await screen.findByRole("button", { name: /Save Python/ }));
+  await screen.findByRole("button", { name: /Unsave Python/ });
+  await ui.click(screen.getByRole("link", { name: /Saved jobs/ }));
+  await heading("Saved jobs");
+  await ui.click(await screen.findByRole("button", { name: /Unsave Python/ }));
+  await screen.findByText(/Bookmark jobs/);
+});
+test.each([
+  ["skills", "Python"],
+  ["locations", "Leeds"],
+  ["salary", "44,000"],
+])(
+  "analytics %s displays comparable results and applies filters",
+  async (kind, text) => {
+    const ui = start("/analytics/" + kind);
+    await screen.findByText(text);
+    await ui.type(screen.getByLabelText("Job title"), "Engineer");
+    await ui.click(button("Apply"));
+    await waitFor(() =>
+      expect(requests.some((r) => r.url.includes("role=Engineer"))).toBe(true),
+    );
+  },
+);
+test("forecasts display observation length and request the chosen cadence", async () => {
+  const ui = start("/forecast");
+  await screen.findByText(/1 observation ·/);
+  await ui.selectOptions(screen.getByLabelText("Frequency"), "weekly");
+  await waitFor(() =>
+    expect(requests.some((r) => r.url.includes("frequency=weekly"))).toBe(true),
+  );
+});
+test("skill gap defaults to profile and returns matched and missing skills", async () => {
+  const ui = start("/skill-gap", true);
+  await screen.findByDisplayValue("SQL");
+  await ui.click(button("Compare skills"));
+  await screen.findByText(/50% of skill-bearing jobs/);
+});
+test("profile skills are normalized before saving", async () => {
+  const ui = start("/profile", true);
+  await ui.type(await screen.findByDisplayValue("SQL"), ", Python, SQL");
+  await ui.click(button("Save changes"));
+  await screen.findByText("Profile saved");
+  expect(
+    JSON.parse(requests.find((r) => r.method === "put").data).skills,
+  ).toEqual(["SQL", "Python"]);
+});
+test("account protection prevents mismatched password submissions", async () => {
+  const ui = start("/settings", true);
+  await heading("Account settings");
+  for (const [label, value] of [
+    ["Current password", "example1"],
+    ["New password", "test-password1"],
+    ["Confirm new password", "test-password2"],
+  ])
+    await ui.type(screen.getByLabelText(label), value);
+  await ui.click(button("Update password"));
+  await screen.findByText(/do not match/);
+  expect(requests.some((r) => r.method === "put")).toBe(false);
+});
+test.each([false, true])(
+  "assistant displays citations, signed in = %s",
+  async (signed) => {
+    const ui = start("/assistant", signed);
+    await ui.click(await screen.findByText(/build a data analyst portfolio/));
+    await screen.findByText(signed ? "A cited answer" : "Local answer");
+    await screen.findByText(/Guide · 1/);
+  },
+);
+test("failed requests are recoverable", async () => {
+  const ui = start("/jobs");
+  await screen.findByText(job.title);
+  failNext = "jobs/library";
+  await ui.click(button("Search"));
+  await screen.findByText("Unavailable");
+  await ui.click(button("Retry"));
+  await screen.findByText(job.title);
+});

@@ -1,0 +1,250 @@
+import { useState, useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
+import { Sparkles, ArrowUp, Plus, MessageCircle, BookOpen } from "lucide-react";
+import { api, message } from "../api/client";
+import { useAuth } from "../context/AuthContext";
+import {
+  State,
+  useData,
+  endpoint,
+  Header,
+  Panel,
+  Notice,
+} from "../components/Shared";
+const prompts = [
+  "Which skills are in demand?",
+  "How can I build a data analyst portfolio?",
+  "Which locations have the most listings?",
+  "How do I prepare for technical interviews?",
+];
+export default function Assistant() {
+  const { user, loading } = useAuth();
+  return loading ? null : (
+    <Conversation key={user?.id || "guest"} user={user} />
+  );
+}
+function Conversation({ user }) {
+  const status = useData(endpoint("assistant/status"));
+  const sessions = useData(user ? endpoint("assistant/sessions") : null);
+  const [id, choose] = useState(""),
+    [draft, write] = useState(""),
+    [pending, set] = useState(""),
+    [error, fail] = useState(""),
+    [guest, add] = useState([]);
+  const history = useData(
+    id ? endpoint("assistant/sessions/" + id + "/messages") : null,
+  );
+  const rows = user ? history.data || [] : guest;
+  const bottom = useRef(null);
+  useEffect(() => {
+    if (rows.length || pending)
+      bottom.current?.scrollIntoView({ block: "nearest" });
+  }, [rows.length, pending]);
+  function select(next) {
+    if (pending) return;
+    choose(next);
+    fail("");
+    write("");
+    add([]);
+  }
+  async function send(value) {
+    const content = value.trim();
+    if (!content || pending) return;
+    set(content);
+    fail("");
+    write("");
+    try {
+      if (!user) {
+        const { data } = await api.post(
+          endpoint("assistant/public/messages"),
+          { content },
+          { timeout: 90000 },
+        );
+        add((prev) => [
+          ...prev,
+          { role: "user", content },
+          { ...data, content: data.answer, role: "assistant" },
+        ]);
+      } else {
+        let current = id;
+        if (!current) {
+          const { data } = await api.post(endpoint("assistant/sessions"), {
+            title: content.slice(0, 80),
+          });
+          current = data.id;
+          choose(current);
+          sessions.retry();
+        }
+        await api.post(
+          endpoint("assistant/sessions/" + current + "/messages"),
+          { content },
+          { timeout: 90000 },
+        );
+        history.retry();
+        sessions.retry();
+      }
+    } catch (e) {
+      write(content);
+      fail(message(e));
+    } finally {
+      set("");
+    }
+  }
+  return (
+    <>
+      <Header
+        title="AI career assistant"
+        subtitle={
+          user
+            ? "Answers grounded in career guides and stored market data."
+            : "Explore local evidence as a guest. Sign in to keep conversations."
+        }
+      >
+        <button
+          className="secondary"
+          disabled={!!pending}
+          onClick={() => select("")}
+        >
+          <Plus />
+          New chat
+        </button>
+      </Header>
+      <div className={user ? "chat-layout" : ""}>
+        {user && (
+          <Panel title="Conversations" className="threads">
+            <State query={sessions} empty="No conversations yet.">
+              {(data) =>
+                data.map((s) => (
+                  <button
+                    key={s.id}
+                    aria-pressed={id === s.id}
+                    onClick={() => select(s.id)}
+                    disabled={!!pending}
+                  >
+                    <MessageCircle size={16} />
+                    <span>{s.title}</span>
+                  </button>
+                ))
+              }
+            </State>
+          </Panel>
+        )}
+        <section className="panel chat">
+          <div className="rag-status">
+            <span className={status.data?.guide_match ? "ready" : ""} />
+            {status.loading
+              ? "Preparing career guides…"
+              : status.data?.retrieval === "semantic"
+                ? "Semantic search"
+                : status.data?.retrieval === "keyword"
+                  ? "Keyword search"
+                  : "Career guides unavailable"}{" "}
+            ·{" "}
+            {user && status.data?.generation_configured
+              ? "Gemini with local fallback"
+              : "Local answers"}
+          </div>
+          <div className="messages" aria-live="polite">
+            <Notice {...history} />
+            {!rows.length && !pending && !history.loading && !history.error && (
+              <div className="intro">
+                <i>
+                  <Sparkles />
+                </i>
+                <h2>What would you like to explore?</h2>
+                <p>Ask about a role, a skill or your next career step.</p>
+                <div className="pair">
+                  {prompts.map((q) => (
+                    <button key={q} onClick={() => send(q)}>
+                      {q}
+                    </button>
+                  ))}
+                </div>
+                {!user && (
+                  <Link
+                    className="textlink"
+                    to="/login"
+                    state={{ from: "/assistant" }}
+                  >
+                    Sign in for personal skill gaps
+                  </Link>
+                )}
+              </div>
+            )}
+            {rows.map((r, i) => (
+              <article className={"bubble " + r.role} key={r.id || i}>
+                {r.role === "assistant" && (
+                  <b>
+                    <Sparkles size={15} />
+                    {r.model_name || "Local evidence"}
+                  </b>
+                )}
+                <div>{r.content}</div>
+                {r.citations?.length > 0 && (
+                  <div className="citations">
+                    {r.citations.map((c, j) => (
+                      <span key={j} title={c.source_type}>
+                        <BookOpen size={12} />
+                        {c.title.replace(/\.md$/, "").replaceAll("_", " ")}
+                        {c.chunk_index != null
+                          ? " · " + (c.chunk_index + 1)
+                          : ""}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </article>
+            ))}
+            {pending && (
+              <>
+                <article className="bubble user">{pending}</article>
+                <p role="status">Checking sources…</p>
+              </>
+            )}
+            <div ref={bottom} />
+          </div>
+          <Notice error={error} />
+          <form
+            className="composer"
+            onSubmit={(e) => {
+              e.preventDefault();
+              send(draft);
+            }}
+          >
+            <textarea
+              rows="2"
+              aria-label="Message"
+              value={draft}
+              placeholder="Ask a career question…"
+              maxLength={4000}
+              onChange={(e) => write(e.target.value)}
+              disabled={!!pending}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  send(draft);
+                }
+              }}
+            />
+            <button
+              className="primary"
+              aria-label="Send"
+              disabled={!draft.trim() || !!pending}
+            >
+              <ArrowUp />
+            </button>
+          </form>
+          <small className="footnote">
+            {user
+              ? "Gemini may process your question and relevant evidence. Avoid sharing sensitive details."
+              : "Guest answers use local sources. Guest messages are not saved."}
+          </small>
+        </section>
+      </div>
+    </>
+  );
+}

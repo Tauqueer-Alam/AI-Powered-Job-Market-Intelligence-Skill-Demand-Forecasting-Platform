@@ -1,0 +1,3 @@
+-r requirements-base.txt
+# Linux CPU wheels keep GPU libraries out of the web service.
+xgboost-cpu>=3.0,<4.0

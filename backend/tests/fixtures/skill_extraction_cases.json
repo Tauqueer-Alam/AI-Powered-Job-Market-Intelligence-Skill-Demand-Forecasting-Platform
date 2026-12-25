@@ -1,0 +1,147 @@
+[
+  {
+    "id": "python-backend",
+    "description": "Build APIs in Python with FastAPI, PostgreSQL, and Docker.",
+    "expected_skills": ["Python", "FastAPI", "PostgreSQL", "Docker"]
+  },
+  {
+    "id": "ml-nlp-aliases",
+    "description": "Experience with ML, NLP, PyTorch and sklearn.",
+    "expected_skills": ["Machine Learning", "Natural Language Processing", "PyTorch", "Scikit-learn"]
+  },
+  {
+    "id": "frontend-aliases",
+    "description": "UI built in React.js, JS, TypeScript, and Tailwind CSS.",
+    "expected_skills": ["React", "JavaScript", "TypeScript", "Tailwind CSS"]
+  },
+  {
+    "id": "generative-ai",
+    "description": "We use generative AI, LLMs, prompt engineering, LangChain, RAG and FAISS.",
+    "expected_skills": ["Generative AI", "Large Language Models", "Prompt Engineering", "LangChain", "Retrieval-Augmented Generation", "FAISS"]
+  },
+  {
+    "id": "cloud-devops",
+    "description": "Deploy on AWS with CI/CD, Docker, Kubernetes and Terraform.",
+    "expected_skills": ["Amazon Web Services", "CI/CD", "Docker", "Kubernetes", "Terraform"]
+  },
+  {
+    "id": "database-aliases",
+    "description": "Postgre, SQL, Redis and MongoDB back the application.",
+    "expected_skills": ["PostgreSQL", "SQL", "Redis", "MongoDB"]
+  },
+  {
+    "id": "java-backend",
+    "description": "Java and Spring Boot services expose a REST API.",
+    "expected_skills": ["Java", "Spring Boot", "REST API"]
+  },
+  {
+    "id": "analytics",
+    "description": "Use Data Analysis on datasets with Pandas, NumPy, Tableau, Power BI and Excel.",
+    "expected_skills": ["Data Analysis", "Pandas", "NumPy", "Tableau", "Power BI", "Microsoft Excel"]
+  },
+  {
+    "id": "soft-skills",
+    "description": "Strong communication, leadership, collaboration and problem solving are required.",
+    "expected_skills": ["Communication", "Leadership", "Collaboration", "Problem Solving"]
+  },
+  {
+    "id": "dotnet-frontend",
+    "description": "C# services running on .NET with an Angular client.",
+    "expected_skills": ["C#", ".NET", "Angular"]
+  },
+  {
+    "id": "soft-skill-forms",
+    "description": "A teammate collaborates well, communicates clearly and mentors junior engineers.",
+    "expected_skills": ["Collaboration", "Communication", "Mentoring"]
+  },
+  {
+    "id": "negative-programming",
+    "description": "We do not mention programming skills in this sentence.",
+    "expected_skills": []
+  },
+  {
+    "id": "negative-generic",
+    "description": "Experience with office tools, attention to detail, and delivery.",
+    "expected_skills": []
+  },
+  {
+    "id": "overlap-rag",
+    "description": "RAG and retrieval-augmented generation are used with large language models.",
+    "expected_skills": ["Retrieval-Augmented Generation", "Large Language Models"]
+  },
+  {
+    "id": "frontend-basics",
+    "description": "Frontend uses HTML, CSS, React, and Vue.",
+    "expected_skills": ["HTML", "CSS", "React", "Vue.js"]
+  },
+  {
+    "id": "backend-js",
+    "description": "Backend consists of Node.js, Express.js and GraphQL.",
+    "expected_skills": ["Node.js", "Express.js", "GraphQL"]
+  },
+  {
+    "id": "programming-aliases",
+    "description": "Tools include Ruby, Golang, GitHub Actions, Git, and Linux.",
+    "expected_skills": ["Ruby", "Go", "GitHub Actions", "Git", "Linux"]
+  },
+  {
+    "id": "punctuation-languages",
+    "description": "Use C++ and C# for cross-platform development.",
+    "expected_skills": ["C++", "C#"]
+  },
+  {
+    "id": "negative-no-skill",
+    "description": "No relevant terms: scheduling, attention to detail.",
+    "expected_skills": []
+  },
+  {
+    "id": "database-normalization",
+    "description": "PostgreSQL and Postgres both name the storage layer; PostgreSQL.",
+    "expected_skills": ["PostgreSQL"]
+  },
+  {
+    "id": "nlp-long-form",
+    "description": "Build natural language processing using ML based classification.",
+    "expected_skills": ["Natural Language Processing", "Machine Learning"]
+  },
+  {
+    "id": "dotnet-single",
+    "description": "The platform uses .NET.",
+    "expected_skills": [".NET"]
+  },
+  {
+    "id": "communication-overlap",
+    "description": "Clear communication and communication skills are essential.",
+    "expected_skills": ["Communication"]
+  },
+  {
+    "id": "node-and-js",
+    "description": "We have a Node.js requirement and JS front end.",
+    "expected_skills": ["Node.js", "JavaScript"]
+  },
+  {
+    "id": "cloud-long-form",
+    "description": "A distributed system uses PostgreSQL, AWS, and Docker with a REST API.",
+    "expected_skills": ["PostgreSQL", "Amazon Web Services", "Docker", "REST API"]
+  },
+  {
+    "id": "google-cloud-overlap",
+    "description": "The service runs on GCP or Google Cloud Platform.",
+    "expected_skills": ["Google Cloud Platform"]
+  },
+  {
+    "id": "ai-overlap",
+    "description": "Basic knowledge of AI and artificial intelligence is useful.",
+    "expected_skills": ["Artificial Intelligence"]
+  },
+  {
+    "id": "punctuation-aliases",
+    "description": "The role asks for C plus plus and C sharp.",
+    "expected_skills": ["C++", "C#"]
+  },
+  {
+    "id": "go-ambiguous-context",
+    "description": "Go to the deployment page; the role requires Golang programming.",
+    "expected_skills": ["Go"]
+  }
+]

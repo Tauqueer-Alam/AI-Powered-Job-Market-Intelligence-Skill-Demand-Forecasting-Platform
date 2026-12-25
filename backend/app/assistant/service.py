@@ -1,0 +1,128 @@
+from datetime import UTC, datetime, timedelta
+import logging
+from typing import Protocol
+from uuid import UUID
+
+from app.assistant.grounding import build_verified_evidence, system_instructions
+from app.assistant.llm import GroundedLLMResponse
+from app.assistant.rag import RAGService
+from app.assistant.schemas import ChatMessageRead, ChatMessageResponse
+from app.assistant.sessions import get_user_session
+from app.core.exceptions import ApplicationError
+from app.models import ChatMessage
+
+logger = logging.getLogger(__name__)
+
+
+class LLMProtocol(Protocol):
+    model_name: str
+
+    def generate(self, *, system_instructions: str, evidence_context: str, user_question: str) -> GroundedLLMResponse: ...
+
+
+def local_answer(intent, sources, chunks):
+    """A deterministic answer can always use local evidence, even without the LLM."""
+    data = sources[0]["data"] if sources else {}
+    if intent == "market_skills" and data:
+        entries = "\n".join(f"• {item['skill']} — {item['job_count']} listings" for item in data["skills"][:5])
+        return (f"Of {data['job_count']} matching listings, {data['jobs_with_skill_data']} have skill evidence. "
+                f"The most frequent mentions are\n\n{entries}\n\nSome mentions come from titles or excerpts. "
+                "Check the full vacancy before treating a skill as required.")
+    if intent == "locations" and data:
+        return "Top reported locations in the sample\n\n" + "\n".join(
+            f"• {item['label']} — {item['count']} listings" for item in data["locations"])
+    if intent == "salary":
+        if not data:
+            return "There are no comparable reported salaries with a known currency and pay period for this search."
+        return (f"The largest comparable group averages {data['average_salary']:,.2f} {data['currency']} "
+                f"per {data['salary_period']} across {data['valid_salary_records']} reported salaries.")
+    if intent == "forecast" and data:
+        summary = f"{data['skill']} has {data['observations']} {data['frequency']} observations."
+        if not data["forecast"]:
+            return summary + " No trained estimates are available for this selection."
+        return summary + "\nEstimated listings by period\n" + "\n".join(
+            f"• {point['period']} — {point['count']}" for point in data["forecast"]
+        )
+    if intent == "forecast":
+        return "Check Forecasts for skill-specific history and trained estimates. A snapshot alone cannot establish growth."
+    if intent == "role_skill_gap":
+        if not data:
+            return "Sign in and include a target role, for example “Which skills am I missing for a data analyst?”"
+        if data["status"] != "ok":
+            return f"Too few listings with skill evidence match {data['target_role']}. Try a broader role."
+        missing = ", ".join(item["skill"] for item in data["missing_skills"][:5])
+        matched = ", ".join(data["matched_skills"]) or "None yet"
+        return (f"Your matches for {data['target_role']} include {matched}.\n"
+                f"Most frequent gaps in {data['role_skill_sample_size']} skill-bearing listings — {missing or 'none'}.")
+    if chunks and intent in {"career_learning", "unknown"}:
+        chunk = chunks[0]
+        text = chunk.text.lstrip("# ").strip()
+        return text
+    return ("I do not have verified market or document data to answer this question reliably. "
+            "Try a broader role, a location, or a question about career planning.")
+
+
+class AssistantService:
+    def __init__(self, *, rag: RAGService, llm: LLMProtocol | None = None, retrieval_top_k: int = 5):
+        self.rag = rag
+        self.llm = llm
+        self.retrieval_top_k = retrieval_top_k
+
+    def _answer(self, session, user, content):
+        intent, evidence, sources = build_verified_evidence(session, user, content)
+        try:
+            needs_guides = intent in {"career_learning", "unknown"} or (self.llm and sources and intent != "forecast")
+            chunks = self.rag.retrieve(content, top_k=self.retrieval_top_k) if needs_guides else []
+        except Exception as exc:
+            logger.warning("Local retrieval unavailable: %s", type(exc).__name__)
+            chunks = []
+        if intent in {"career_learning", "unknown"}:
+            chunks = chunks[:1]
+        if intent not in {"career_learning", "unknown"} and not sources:
+            chunks = []
+        context = "\n\n".join([evidence] + [
+            f"DOCUMENT SOURCE {c.source_type}:{c.source_id} TITLE={c.title} CHUNK={c.chunk_index}\n{c.text}"
+            for c in chunks
+        ]).strip()
+        answer = None
+        model_name = None
+        if context and self.llm and intent != "forecast":
+            try:
+                result = self.llm.generate(system_instructions=system_instructions(),
+                                           evidence_context=context, user_question=content)
+                answer, model_name = result.text, result.model_name
+            except ApplicationError as exc:
+                logger.warning("Using local evidence after %s", exc.code)
+        if not answer:
+            answer = local_answer(intent, sources, chunks)
+            chunks = chunks[:1] if not sources else []
+        citations = [
+            {k: item[k] for k in ("source_type", "source_id", "title")} | {"chunk_index": None}
+            for item in sources
+        ] + [
+            dict(source_type=c.source_type, source_id=c.source_id, title=c.title, chunk_index=c.chunk_index)
+            for c in chunks
+        ]
+        return {"answer": answer, "model_name": model_name, "citations": citations, "intent": intent}
+
+    def answer_public(self, session, *, content):
+        # Guest traffic is served locally and cannot consume Gemini quota.
+        return AssistantService(rag=self.rag, retrieval_top_k=self.retrieval_top_k)._answer(session, None, content)
+
+    def send_message(self, session, *, user, chat_session_id, content):
+        try:
+            session_id = UUID(str(chat_session_id))
+        except ValueError as exc:
+            raise ApplicationError(404, "chat_session_not_found", "Chat session was not found") from exc
+        chat = get_user_session(session, user, session_id)
+        result = self._answer(session, user, content)
+        now = datetime.now(UTC)
+        question = ChatMessage(session_id=chat.id, role="user", content=content, created_at=now)
+        reply = ChatMessage(session_id=chat.id, role="assistant", content=result["answer"],
+                            citations=result["citations"], model_name=result["model_name"],
+                            created_at=now + timedelta(microseconds=1))
+        chat.updated_at = reply.created_at
+        session.add_all([question, reply])
+        session.commit()
+        session.refresh(reply)
+        return ChatMessageResponse(assistant_message=ChatMessageRead.model_validate(reply))
