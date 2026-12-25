@@ -1,0 +1,19 @@
+# Keep the build context limited to the API and its runtime dependencies.
+**
+!requirements-base.txt
+!requirements-render.txt
+!alembic.ini
+!app/
+!app/**/*.py
+!career_knowledge/
+!career_knowledge/**/*.md
+!career_knowledge/**/*.txt
+!career_knowledge/**/*.json
+!migrations/
+!migrations/**/*.py
+!migrations/script.py.mako
+**/__pycache__/
+**/*.py[cod]
+**/.env*
+**/*.pem
+**/*.key

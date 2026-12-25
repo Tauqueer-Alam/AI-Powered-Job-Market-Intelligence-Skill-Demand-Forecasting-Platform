@@ -8,11 +8,18 @@ TalentTrend AI is a React and FastAPI workspace for exploring stored job listing
 
 Vercel builds `frontend/` with Vite. Leave `VITE_API_URL` unset so `frontend/vercel.json` can forward `/api` requests to Render on the same browser origin. When moving hosts, change the rewrite destination and the API's allowed origin together.
 
-Render runs one FastAPI worker from `backend/` on Python 3.12. Build with `pip install -r requirements-render.txt` and start with `uvicorn app.main:app --host 0.0.0.0 --port $PORT`. Check `/api/health` for liveness and `/api/ready` for database connectivity. The free instance can take a minute to wake after inactivity.
+Render builds [the backend image](backend/Dockerfile) from the `main` branch. Use the Docker runtime, set the root directory to `backend`, the Dockerfile path to `./Dockerfile`, and the build context to `.`. Leave the Docker command empty. The image runs one Uvicorn worker as an unprivileged user and listens on Render's `PORT` (default `10000`). Use `/api/health` for the Render health check and `/api/ready` to verify Neon connectivity. The free instance can take a minute to wake after inactivity.
 
 - Set `ENVIRONMENT=production`, a random `JWT_SECRET_KEY`, and `CORS_ORIGINS` as a JSON array containing the HTTPS frontend origin. Use the hosting service's secret settings for credentials.
 - Set `DATABASE_URL` to a pooled Neon connection using the `postgresql+psycopg://` scheme and TLS. Before deploying schema changes, run `python -m alembic upgrade head` from `backend/` with a direct, non-pooled owner URL in `MIGRATION_DATABASE_URL`. Keep this variable out of the running web service.
 - The hosted app uses stored listings and keyword retrieval from the career guides. Live providers, scheduled ingestion, demo records and Gemini are disabled by default on this deployment. Local development with the full dependency set also supports semantic retrieval.
+
+To test the image from the repository root, supply a test database URL and a separate signing key in your shell environment. On Docker Desktop, use `host.docker.internal` as the database host to reach PostgreSQL on the host machine.
+
+```powershell
+docker build -t talenttrend-api ./backend
+docker run --rm -p 127.0.0.1:10000:10000 -e DATABASE_URL -e JWT_SECRET_KEY talenttrend-api
+```
 
 ## Using the app
 
