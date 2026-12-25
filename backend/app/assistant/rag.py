@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Iterable
 
+from app.assistant import minilm
 from app.core.config import get_settings
 
 
@@ -40,6 +41,10 @@ class RAGService:
         root = index_directory or Path(settings.rag_index_directory)
         self.index_directory = Path(root)
         self.embedding_model_name = embedding_model or settings.rag_embedding_model
+        self._onnx_directory = settings.rag_onnx_directory
+        if self._onnx_directory and self.embedding_model_name != minilm.MODEL:
+            raise ValueError("The bundled ONNX tokenizer and weights require all-MiniLM-L6-v2")
+        self._encoder_id = f"{minilm.REVISION}/{minilm.WEIGHTS}" if self._onnx_directory else "sentence-transformers"
         self._lock = RLock()
         self._embedder = None
         self._index = None
@@ -58,7 +63,11 @@ class RAGService:
 
             self._index = faiss.read_index(str(index_path))
             payload = json.loads(metadata_path.read_text(encoding="utf-8"))
-            if payload.get("index_version") != self.INDEX_VERSION or payload.get("embedding_model") != self.embedding_model_name:
+            if (
+                payload.get("index_version") != self.INDEX_VERSION
+                or payload.get("embedding_model") != self.embedding_model_name
+                or payload.get("encoder", "sentence-transformers") != self._encoder_id
+            ):
                 raise ValueError("Embedding model changed")
             self._chunks = [RetrievedChunk(**item) for item in payload.get("chunks", [])]
             if self._index.ntotal != len(self._chunks):
@@ -70,6 +79,9 @@ class RAGService:
     def _get_embedder(self):
         with self._lock:
             if self._embedder is None:
+                if self._onnx_directory:
+                    self._embedder = minilm.MiniLMEncoder(self._onnx_directory)
+                    return self._embedder
                 try:
                     from sentence_transformers import SentenceTransformer
                 except ImportError as exc:
@@ -132,6 +144,7 @@ class RAGService:
             metadata = {
                 "index_version": self.INDEX_VERSION,
                 "embedding_model": self.embedding_model_name,
+                "encoder": self._encoder_id,
                 "updated_at": datetime.now(UTC).isoformat(),
                 "chunks": [asdict(chunk) for chunk in combined_chunks],
             }
@@ -154,6 +167,8 @@ class RAGService:
         return "semantic"
 
     def _encode(self, texts):
+        if self._onnx_directory:
+            return self._get_embedder().encode(texts)
         return self._get_embedder().encode(
             texts, normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=False
         ).astype("float32")

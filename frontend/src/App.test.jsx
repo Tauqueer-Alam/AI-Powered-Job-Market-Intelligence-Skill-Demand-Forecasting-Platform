@@ -116,7 +116,7 @@ function route(path, method, data) {
       status: "ok",
     };
   if (path === "assistant/status")
-    return { retrieval: "semantic", guide_match: true };
+    return { retrieval: "semantic", guide_match: true, generation_configured: true };
   if (path === "assistant/public/messages")
     return {
       answer: "Local answer",
@@ -295,6 +295,7 @@ test.each([false, true])(
   "assistant displays citations, signed in = %s",
   async (signed) => {
     const ui = start("/assistant", signed);
+    await screen.findByText(signed ? /Gemini with local fallback/ : /Sign in for Gemini/);
     await ui.click(await screen.findByText(/build a data analyst portfolio/));
     await screen.findByText(signed ? "A cited answer" : "Local answer");
     await screen.findByText(/Guide · 1/);

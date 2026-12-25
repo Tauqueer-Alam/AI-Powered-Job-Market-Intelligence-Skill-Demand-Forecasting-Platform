@@ -15,11 +15,12 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://talenttrend:talenttrend@localhost:5432/talenttrend"
     cors_origins: list[str] = ["http://localhost:5173"]
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-flash-lite-latest"
+    gemini_model: str = "gemini-3.1-flash-lite"
     gemini_fallback_model: str = "gemini-flash-lite-latest"
     rag_local_only: bool = True
     rag_index_directory: str = str(BACKEND_ROOT / "rag_data")
     rag_embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    rag_onnx_directory: Path | None = None
     rag_retrieval_top_k: int = Field(default=5, ge=1, le=20)
     rag_career_knowledge_directory: str = str(BACKEND_ROOT / "career_knowledge")
     adzuna_api_key: str | None = None

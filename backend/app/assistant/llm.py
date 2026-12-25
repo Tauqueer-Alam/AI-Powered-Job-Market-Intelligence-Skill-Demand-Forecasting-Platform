@@ -50,7 +50,7 @@ class GeminiLLMService:
         failure = None
         for model in filter(None, candidates):
             try:
-                options = types.HttpOptions(timeout=15000, retry_options=types.HttpRetryOptions(attempts=1))
+                options = types.HttpOptions(timeout=30000, retry_options=types.HttpRetryOptions(attempts=1))
                 with genai.Client(api_key=self._api_key, http_options=options) as client:
                     result = client.models.generate_content(
                         model=model, contents=prompt,

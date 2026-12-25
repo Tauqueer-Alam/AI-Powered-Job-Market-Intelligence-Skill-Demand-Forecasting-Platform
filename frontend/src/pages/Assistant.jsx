@@ -166,7 +166,9 @@ function Conversation({ user }) {
                     to="/login"
                     state={{ from: "/assistant" }}
                   >
-                    Sign in for personal skill gaps
+                    {status.data?.generation_configured
+                      ? "Sign in for Gemini and personalized skill gaps"
+                      : "Sign in for personal skill gaps"}
                   </Link>
                 )}
               </div>

@@ -110,7 +110,7 @@ def build_verified_evidence(session: Session, user: User | None, question: str):
 
 def system_instructions() -> str:
     return (
-        "You are the TalentTrend AI career assistant. Answer the question concisely. "
+        "You are the TalentTrend AI career assistant. Answer concisely in plain text without Markdown formatting. "
         "Use only verified backend evidence and the retrieved documents. "
         "Numbers must come from VERIFIED JSON. Skill counts are mentions in a limited sample, "
         "which may include titles and excerpts. Never infer growth, salaries or hiring probabilities. "

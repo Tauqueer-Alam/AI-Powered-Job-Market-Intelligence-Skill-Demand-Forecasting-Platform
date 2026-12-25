@@ -12,7 +12,7 @@ Render builds [the backend image](backend/Dockerfile) from the `main` branch. Us
 
 - Set `ENVIRONMENT=production`, a random `JWT_SECRET_KEY`, and `CORS_ORIGINS` as a JSON array containing the HTTPS frontend origin. Use the hosting service's secret settings for credentials.
 - Set `DATABASE_URL` to a pooled Neon connection using the `postgresql+psycopg://` scheme and TLS. Before deploying schema changes, run `python -m alembic upgrade head` from `backend/` with a direct, non-pooled owner URL in `MIGRATION_DATABASE_URL`. Keep this variable out of the running web service.
-- The hosted app uses stored listings and keyword retrieval from the career guides. Live providers, scheduled ingestion, demo records and Gemini are disabled by default on this deployment. Local development with the full dependency set also supports semantic retrieval.
+- The hosted app uses stored listings and semantic search over the career guides. Sign in to use Gemini and save conversations. Guests get local answers. Live job providers, scheduled ingestion and demo records remain disabled.
 
 To test the image from the repository root, supply a test database URL and a separate signing key in your shell environment. On Docker Desktop, use `host.docker.internal` as the database host to reach PostgreSQL on the host machine.
 
@@ -72,9 +72,11 @@ Pop-Location
 
 The first request to `GET /api/v1/assistant/status` warms retrieval and reports semantic, keyword or unavailable mode. The first load may take tens of seconds. The server reads Markdown, text and JSON guides from `backend/career_knowledge`. Restart the API after changing documents. A content fingerprint selects the local FAISS index. Its metadata must match the embedding model and index version. Documents use relative source identifiers. Keep private material outside this directory because guests can retrieve guide text.
 
-The default encoder is `sentence-transformers/all-MiniLM-L6-v2`. With `RAG_LOCAL_ONLY=true` the app uses the cached model or falls back to keyword search. On a fresh installation, set `RAG_LOCAL_ONLY=false` to allow a model download. If the model is unavailable, keyword search uses the same local guides. Guest requests to `POST /api/v1/assistant/public/messages` use local evidence without saving messages. Authenticated conversations use `/api/v1/assistant/sessions` and `/api/v1/assistant/sessions/{session_id}/messages`.
+The Docker build downloads a pinned, checksum-verified ONNX export of [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2). It encodes the guides into normalized 384-dimensional vectors and tests a query before deployment. The model, FAISS index and chunk metadata ship in the image. Rebuild after changing guides. Neon stores listings and signed-in conversations. Queries are embedded locally at runtime.
 
-For optional generated replies, configure `GEMINI_API_KEY`, `GEMINI_MODEL` and `GEMINI_FALLBACK_MODEL`. Signed-in questions and relevant evidence may be sent to Gemini. On a timeout or transient server failure the service can try the configured fallback model. If generation is unavailable the UI labels answers from local evidence. The status endpoint indicates configuration only. It does not send a Gemini request or verify quota.
+Outside Docker, leave `RAG_ONNX_DIRECTORY` unset to use Sentence Transformers. With `RAG_LOCAL_ONLY=true` the app uses the cached model or falls back to keyword search. On a fresh installation, set `RAG_LOCAL_ONLY=false` to allow a model download. Guest requests to `POST /api/v1/assistant/public/messages` use local evidence without saving messages. Authenticated conversations use `/api/v1/assistant/sessions` and `/api/v1/assistant/sessions/{session_id}/messages`.
+
+Set `GEMINI_API_KEY`, `GEMINI_MODEL` and `GEMINI_FALLBACK_MODEL` on the backend at runtime. The hosted assistant uses Gemini 3.1 Flash Lite for signed-in questions with matching evidence. It sends the question and relevant guide passages or verified data to Gemini. Forecast summaries stay local. On a timeout or transient server failure the service can try the configured fallback model. If generation is unavailable the UI labels answers from local evidence. The status endpoint reports configuration only. To verify generation, sign in, ask an interview question and check the reply's model name and citations.
 
 ## Job and account APIs
 
