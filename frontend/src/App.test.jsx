@@ -84,6 +84,12 @@ function route(path, method, data) {
   if (path === "analytics/salaries")
     return {
       metadata,
+      verified_summary: {
+        valid_salary_records: 1,
+        average_salary: 44000,
+        currency: "GBP",
+        salary_period: "year",
+      },
       groups: [
         {
           sample_count: 1,
@@ -95,10 +101,23 @@ function route(path, method, data) {
         { sample_count: 3, currency: "Unspecified", salary_period: "hour" },
       ],
     };
-  if (path === "skills") return [{ skill_id: 1, skill: "Python" }];
-  if (path === "forecasts/skills/1")
+  if (path === "skills")
+    return [
+      { skill_id: 1, skill: "Python" },
+      { skill_id: 2, skill: "SQL" },
+      { skill_id: 3, skill: "Java" },
+    ];
+  if (path === "forecasts/skills/2")
     return {
-      skill: "Python",
+      skill: "SQL",
+      status: "ok",
+      historical: [{ period: "2026-12-01", observed_job_count: 8 }],
+      forecast: [{ period: "2027-01-01", predicted_job_count: 9 }],
+      required_observations: 24,
+    };
+  if (path === "forecasts/skills/1" || path === "forecasts/skills/3")
+    return {
+      skill: path.endsWith("/1") ? "Python" : "Java",
       status: "insufficient_history",
       historical: [{ period: "2026-12-01", observed_job_count: 6 }],
       forecast: [],
@@ -116,7 +135,11 @@ function route(path, method, data) {
       status: "ok",
     };
   if (path === "assistant/status")
-    return { retrieval: "semantic", guide_match: true, generation_configured: true };
+    return {
+      retrieval: "semantic",
+      guide_match: true,
+      generation_configured: true,
+    };
   if (path === "assistant/public/messages" && data.content === "Hi")
     return { answer: "Hi! How can I help?", model_name: null, citations: [] };
   if (path === "assistant/public/messages")
@@ -201,6 +224,72 @@ test("overview changes metrics and intervals without duplicate refresh", async (
     ),
   );
 });
+test("home preserves posting dates for salaries and skill links", async () => {
+  const ui = start("/");
+  await screen.findByText("£44,000");
+  await ui.click(button(/Job growth/));
+  await screen.findByText(/repeated collections/);
+  await ui.selectOptions(screen.getByLabelText("Posting date range"), "6");
+  const skill = await screen.findByRole("link", { name: "Python 75%" });
+  expect(skill.getAttribute("href")).toBe(
+    "/jobs?start_date=2026-07-01&end_date=2026-12-03&skill=Python",
+  );
+  await ui.click(screen.getByRole("link", { name: "View details" }));
+  await heading("Salary insights");
+  expect(screen.getByLabelText("From").value).toBe("2026-07-01");
+  expect(screen.getByLabelText("To").value).toBe("2026-12-03");
+  await ui.click(button("Reset"));
+  expect(screen.getByLabelText("From").value).toBe("");
+  await waitFor(() => expect(requests.at(-1).url).not.toContain("start_date"));
+});
+test("home compares estimates separately and carries selections into Forecasts", async () => {
+  const ui = start("/");
+  const graph = await screen.findByRole("group", {
+    name: "Forecast skill mentions",
+  });
+  expect(graph.textContent).toContain("SQL · 9");
+  expect(graph.textContent).not.toContain("Python · 6");
+  await ui.selectOptions(screen.getByLabelText("Demand skill 1"), "2");
+  expect(screen.getByLabelText("Demand skill 2").value).toBe("1");
+  await ui.selectOptions(screen.getByLabelText("Demand frequency"), "weekly");
+  await ui.click(screen.getByRole("link", { name: "Demand forecasting" }));
+  await heading("Demand forecasts");
+  expect((await screen.findByLabelText("Skill")).value).toBe("2");
+  expect(screen.getByLabelText("Frequency").value).toBe("weekly");
+});
+test("home labels historical data when neither skill has a forecast", async () => {
+  const ui = start("/");
+  await ui.selectOptions(await screen.findByLabelText("Demand skill 2"), "3");
+  const graph = await screen.findByRole("group", {
+    name: "Observed skill mentions",
+  });
+  expect(graph.textContent).toContain("Java · 6");
+  expect(graph.textContent).toContain("Python · 6");
+  await screen.findByText(/Forecasts need 24 consecutive months/);
+});
+test.each([false, true])(
+  "home chat sends a question, signed in = %s",
+  async (signed) => {
+    const ui = start(signed ? "/dashboard" : "/", signed);
+    await ui.click(
+      await screen.findByRole("button", {
+        name: "What skills should I work on?",
+      }),
+    );
+    await screen.findByText(signed ? "A cited answer" : "Local answer");
+    if (signed) {
+      await ui.click(screen.getByRole("link", { name: "Open full assistant" }));
+      await heading("AI career assistant");
+      await screen.findByText("A cited answer");
+    } else {
+      expect(requests.some((r) => r.url.includes("assistant/sessions"))).toBe(
+        false,
+      );
+      await ui.click(button("New chat"));
+      expect(screen.queryByText("Local answer")).toBeNull();
+    }
+  },
+);
 test("dashboard enforces authentication and returns after sign-in", async () => {
   const ui = start("/dashboard");
   await heading("Welcome back");
@@ -347,7 +436,9 @@ test("a guest can follow a greeting with a suggested question and sign in for Ge
   screen.getByRole("group", { name: "Suggested questions" });
   await ui.click(button("Which skills are in demand?"));
   await screen.findByText("Local answer");
-  expect(screen.queryByRole("group", { name: "Suggested questions" })).toBeNull();
+  expect(
+    screen.queryByRole("group", { name: "Suggested questions" }),
+  ).toBeNull();
   await ui.click(screen.getByRole("link", { name: /Sign in for Gemini/ }));
   await heading("Welcome back");
   await ui.type(screen.getByLabelText("Email address"), user.email);
@@ -360,7 +451,9 @@ test.each([false, true])(
   "assistant displays citations, signed in = %s",
   async (signed) => {
     const ui = start("/assistant", signed);
-    await screen.findByText(signed ? /Gemini with local fallback/ : /Sign in for Gemini/);
+    await screen.findByText(
+      signed ? /Gemini with local fallback/ : /Sign in for Gemini/,
+    );
     await ui.click(await screen.findByText(/build a data analyst portfolio/));
     await screen.findByText(signed ? "A cited answer" : "Local answer");
     await screen.findByText(/Guide · 1/);

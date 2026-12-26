@@ -1241,6 +1241,7 @@ details {
   color: var(--green);
 }
 .messages {
+  position: relative;
   flex: 1;
   overflow: auto;
   padding: 6px 10px;

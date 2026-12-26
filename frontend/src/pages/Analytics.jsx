@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api, message } from "../api/client";
 import {
@@ -15,7 +15,11 @@ import {
 } from "../components/Shared";
 import { Bars, Chart } from "../components/Charts";
 export function Analytics({ kind }) {
-  const [filters, set] = useState({}),
+  const [params] = useSearchParams();
+  const [filters, set] = useState(() => ({
+      start_date: params.get("start_date"),
+      end_date: params.get("end_date"),
+    })),
     [category, change] = useState("skills");
   const path = { skills: category, locations: "locations", salary: "salaries" }[
     kind
@@ -66,11 +70,19 @@ export function Analytics({ kind }) {
           </select>
           <label>
             From
-            <input type="date" name="start_date" />
+            <input
+              type="date"
+              name="start_date"
+              defaultValue={filters.start_date || ""}
+            />
           </label>
           <label>
             To
-            <input type="date" name="end_date" />
+            <input
+              type="date"
+              name="end_date"
+              defaultValue={filters.end_date || ""}
+            />
           </label>
           <button className="primary">Apply</button>
           <button type="reset" className="secondary">
@@ -220,10 +232,17 @@ function Salary({ data }) {
   );
 }
 export function Forecast() {
+  const [params] = useSearchParams();
   const catalog = useData(endpoint("skills", { limit: 100 })),
     [chosen, select] = useState(""),
-    [frequency, change] = useState("monthly");
-  const skill = chosen || catalog.data?.[0]?.skill_id;
+    [frequency, change] = useState(
+      params.get("frequency") === "weekly" ? "weekly" : "monthly",
+    );
+  const skill =
+    chosen ||
+    catalog.data?.find((s) => String(s.skill_id) === params.get("skill"))
+      ?.skill_id ||
+    catalog.data?.[0]?.skill_id;
   const response = useData(
     skill ? endpoint("forecasts/skills/" + skill, { frequency }) : null,
   );

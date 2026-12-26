@@ -1,6 +1,13 @@
 import { useState, useEffect, useRef } from "react";
-import { Link } from "react-router-dom";
-import { Sparkles, ArrowUp, Plus, MessageCircle, BookOpen } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import {
+  Sparkles,
+  ArrowUp,
+  Plus,
+  MessageCircle,
+  BookOpen,
+  ArrowUpRight,
+} from "lucide-react";
 import { api, message } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -17,16 +24,26 @@ const prompts = [
   "Which locations have the most listings?",
   "How do I prepare for technical interviews?",
 ];
-export default function Assistant() {
+const homePrompts = [
+  "Which skills should I learn to become an AI engineer?",
+  "What skills should I work on?",
+  "How do I prepare for technical interviews?",
+];
+export default function Assistant({ compact = false }) {
   const { user, loading } = useAuth();
   return loading ? null : (
-    <Conversation key={user?.id || "guest"} user={user} />
+    <Conversation key={user?.id || "guest"} user={user} compact={compact} />
   );
 }
-function Conversation({ user }) {
-  const status = useData(endpoint("assistant/status"));
-  const sessions = useData(user ? endpoint("assistant/sessions") : null);
-  const [id, choose] = useState(""),
+function Conversation({ user, compact }) {
+  const location = useLocation();
+  const status = useData(compact ? null : endpoint("assistant/status"));
+  const sessions = useData(
+    user && !compact ? endpoint("assistant/sessions") : null,
+  );
+  const [id, choose] = useState(
+      user && !compact ? location.state?.threadId || "" : "",
+    ),
     [draft, write] = useState(""),
     [pending, set] = useState(""),
     [error, fail] = useState(""),
@@ -36,15 +53,18 @@ function Conversation({ user }) {
   );
   const rows = user ? history.data || [] : guest;
   const last = rows.at(-1);
-  const suggestions = prompts.map((q) => (
+  const suggestions = (compact ? homePrompts : prompts).map((q) => (
     <button key={q} onClick={() => send(q)}>
       {q}
     </button>
   ));
-  const bottom = useRef(null);
+  const messages = useRef(null);
   useEffect(() => {
-    if (rows.length || pending)
-      bottom.current?.scrollIntoView({ block: "nearest" });
+    const box = messages.current;
+    if (box && (rows.length || pending)) {
+      const latest = box.querySelector("article:last-of-type");
+      box.scrollTop = pending ? box.scrollHeight : latest?.offsetTop || 0;
+    }
   }, [rows.length, pending]);
   function select(next) {
     if (pending) return;
@@ -79,7 +99,6 @@ function Conversation({ user }) {
           });
           current = data.id;
           choose(current);
-          sessions.retry();
         }
         await api.post(
           endpoint("assistant/sessions/" + current + "/messages"),
@@ -87,7 +106,7 @@ function Conversation({ user }) {
           { timeout: 90000 },
         );
         history.retry();
-        sessions.retry();
+        if (!compact) sessions.retry();
       }
     } catch (e) {
       write(content);
@@ -98,38 +117,40 @@ function Conversation({ user }) {
   }
   return (
     <>
-      <Header
-        title="AI career assistant"
-        subtitle={
-          user ? (
-            "Answers grounded in career guides and stored market data."
-          ) : (
-            <>
-              You're chatting as a guest.{" "}
-              <Link
-                className="textlink"
-                to="/login"
-                state={{ from: "/assistant" }}
-              >
-                {status.data?.generation_configured
-                  ? "Sign in for Gemini and saved chats"
-                  : "Sign in to save chats"}
-              </Link>
-            </>
-          )
-        }
-      >
-        <button
-          className="secondary"
-          disabled={!!pending}
-          onClick={() => select("")}
+      {!compact && (
+        <Header
+          title="AI career assistant"
+          subtitle={
+            user ? (
+              "Answers grounded in career guides and stored market data."
+            ) : (
+              <>
+                You're chatting as a guest.{" "}
+                <Link
+                  className="textlink"
+                  to="/login"
+                  state={{ from: "/assistant" }}
+                >
+                  {status.data?.generation_configured
+                    ? "Sign in for Gemini and saved chats"
+                    : "Sign in to save chats"}
+                </Link>
+              </>
+            )
+          }
         >
-          <Plus />
-          New chat
-        </button>
-      </Header>
-      <div className={user ? "chat-layout" : ""}>
-        {user && (
+          <button
+            className="secondary"
+            disabled={!!pending}
+            onClick={() => select("")}
+          >
+            <Plus />
+            New chat
+          </button>
+        </Header>
+      )}
+      <div className={compact ? "home-assistant" : user ? "chat-layout" : ""}>
+        {user && !compact && (
           <Panel title="Conversations" className="threads">
             <State query={sessions} empty="No conversations yet.">
               {(data) =>
@@ -149,32 +170,80 @@ function Conversation({ user }) {
           </Panel>
         )}
         <section className="panel chat">
-          <div className="rag-status">
-            <span className={status.data?.guide_match ? "ready" : ""} />
-            {status.loading
-              ? "Preparing career guides…"
-              : status.data?.retrieval === "semantic"
-                ? "Semantic search"
-                : status.data?.retrieval === "keyword"
-                  ? "Keyword search"
-                  : "Career guides unavailable"}{" "}
-            ·{" "}
-            {user && status.data?.generation_configured
-              ? "Gemini with local fallback"
-              : "Local answers"}
-          </div>
-          <div className="messages" aria-live="polite">
-            <Notice {...history} />
-            {!rows.length && !pending && !history.loading && !history.error && (
-              <div className="intro">
-                <i>
-                  <Sparkles />
-                </i>
-                <h2>What would you like to explore?</h2>
-                <p>Ask about a role, a skill or your next career step.</p>
-                <div className="pair">{suggestions}</div>
+          {compact ? (
+            <div className="panel-head">
+              <h2>
+                <Sparkles size={18} />
+                AI career assistant
+              </h2>
+              <div className="inline">
+                {(id || rows.length > 0) && (
+                  <button
+                    className="icon"
+                    title="New chat"
+                    aria-label="New chat"
+                    disabled={!!pending}
+                    onClick={() => select("")}
+                  >
+                    <Plus />
+                  </button>
+                )}
+                {(user || !rows.length) && (
+                  <Link
+                    className="icon"
+                    to="/assistant"
+                    state={id ? { threadId: id } : null}
+                    title="Open full assistant"
+                    aria-label="Open full assistant"
+                  >
+                    <ArrowUpRight />
+                  </Link>
+                )}
               </div>
-            )}
+            </div>
+          ) : (
+            <div className="rag-status">
+              <span className={status.data?.guide_match ? "ready" : ""} />
+              {status.loading
+                ? "Preparing career guides…"
+                : status.data?.retrieval === "semantic"
+                  ? "Semantic search"
+                  : status.data?.retrieval === "keyword"
+                    ? "Keyword search"
+                    : "Career guides unavailable"}{" "}
+              ·{" "}
+              {user && status.data?.generation_configured
+                ? "Gemini with local fallback"
+                : "Local answers"}
+            </div>
+          )}
+          <div ref={messages} className="messages" aria-live="polite">
+            <Notice {...history} />
+            {!rows.length &&
+              !pending &&
+              !history.loading &&
+              !history.error &&
+              (compact ? (
+                <div className="quick-start">
+                  <p>
+                    What would you like to work on?
+                    <small>
+                      Ask about a role, compare skills or plan your next
+                      project.
+                    </small>
+                  </p>
+                  {suggestions}
+                </div>
+              ) : (
+                <div className="intro">
+                  <i>
+                    <Sparkles />
+                  </i>
+                  <h2>What would you like to explore?</h2>
+                  <p>Ask about a role, a skill or your next career step.</p>
+                  <div className="pair">{suggestions}</div>
+                </div>
+              ))}
             {rows.map((r, i) => (
               <article className={"bubble " + r.role} key={r.id || i}>
                 {r.role === "assistant" && (
@@ -221,7 +290,6 @@ function Conversation({ user }) {
                 <p role="status">Replying…</p>
               </>
             )}
-            <div ref={bottom} />
           </div>
           <Notice error={error} />
           <form
@@ -232,10 +300,12 @@ function Conversation({ user }) {
             }}
           >
             <textarea
-              rows="2"
+              rows={compact ? 1 : 2}
               aria-label="Message"
               value={draft}
-              placeholder="Ask a career question…"
+              placeholder={
+                compact ? "Ask a question…" : "Ask a career question…"
+              }
               maxLength={4000}
               onChange={(e) => write(e.target.value)}
               disabled={!!pending}
@@ -259,9 +329,22 @@ function Conversation({ user }) {
             </button>
           </form>
           <small className="footnote">
-            {user
-              ? "Gemini may process your question and relevant evidence. Avoid sharing sensitive details."
-              : "Guest answers use local sources. Guest messages are not saved."}
+            {compact && !user ? (
+              <>
+                Local answers ·{" "}
+                <Link
+                  className="textlink"
+                  to="/login"
+                  state={{ from: "/assistant" }}
+                >
+                  Sign in for Gemini
+                </Link>
+              </>
+            ) : user ? (
+              "Gemini may process your question and relevant evidence. Avoid sharing sensitive details."
+            ) : (
+              "Guest answers use local sources. Guest messages are not saved."
+            )}
           </small>
         </section>
       </div>

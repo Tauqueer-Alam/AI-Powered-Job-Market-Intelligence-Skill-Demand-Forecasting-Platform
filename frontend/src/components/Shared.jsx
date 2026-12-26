@@ -38,11 +38,14 @@ export function useData(path) {
   }, [path, version]);
   return { retry, ...(state.path === path ? state : { loading: !!path }) };
 }
-export function endpoint(path, params = {}) {
+export function withParams(path, params = {}) {
   const q = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v != null && v !== ""),
   ).toString();
-  return "/api/v1/" + path + (q ? "?" + q : "");
+  return path + (q ? "?" + q : "");
+}
+export function endpoint(path, params) {
+  return withParams("/api/v1/" + path, params);
 }
 export function formatDate(value, year = true) {
   if (!value) return "Undated";

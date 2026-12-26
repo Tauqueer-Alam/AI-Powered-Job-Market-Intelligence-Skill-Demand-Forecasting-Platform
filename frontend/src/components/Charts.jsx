@@ -6,6 +6,8 @@ import {
   Code2,
   Coffee,
   Cloud,
+  MessagesSquare,
+  Network,
   ArrowUpRight,
 } from "lucide-react";
 import {
@@ -18,7 +20,7 @@ import {
   siReact,
   siJavascript,
 } from "simple-icons";
-import { Empty, formatDate, count } from "./Shared";
+import { Empty, formatDate, count, withParams } from "./Shared";
 const brands = {
   Python: siPython,
   TypeScript: siTypescript,
@@ -30,6 +32,8 @@ const brands = {
   JavaScript: siJavascript,
 };
 const symbols = {
+  Communication: [MessagesSquare, "#198768"],
+  Leadership: [Network, "#9872d3"],
   "Artificial Intelligence": [BrainCircuit, "#825acf"],
   Collaboration: [Users, "#1289b7"],
   Java: [Coffee, "#dd693b"],
@@ -49,30 +53,26 @@ export function SkillIcon({ name }) {
     );
   return <Icon size={18} color={color} />;
 }
-export function Bars({ items, locations = false, params = {} }) {
+export function Bars({ items, locations = false, params = {}, total }) {
   const max = Math.max(1, ...items.map((row) => row.job_count ?? row.count));
   if (!items.length) return <Empty>No matching records</Empty>;
   return (
     <div className="bars">
       {items.map((row) => {
         const name = row.skill || row.label,
-          n = row.job_count ?? row.count;
+          n = row.job_count ?? row.count,
+          width = (n * 100) / (total || max);
         return (
           <Link
             className="bar"
             key={name}
-            title={name}
-            to={
-              "/jobs?" +
-              new URLSearchParams({
-                ...Object.fromEntries(
-                  Object.entries(params).filter(([, v]) => v),
-                ),
-                ...(locations
-                  ? { location: name, exact_location: "true" }
-                  : { skill: name }),
-              })
-            }
+            title={name + " · " + count(n) + " listings"}
+            to={withParams("/jobs", {
+              ...params,
+              ...(locations
+                ? { location: name, exact_location: "true" }
+                : { skill: name }),
+            })}
           >
             <div>
               {!locations && <SkillIcon name={name} />}
@@ -80,9 +80,9 @@ export function Bars({ items, locations = false, params = {} }) {
               <ArrowUpRight size={13} />
             </div>
             <div className="track">
-              <div style={{ width: (n * 100) / max + "%" }} />
+              <div style={{ width: width + "%" }} />
             </div>
-            <b>{count(n)}</b>
+            <b>{total ? Math.round(width) + "%" : count(n)}</b>
           </Link>
         );
       })}
