@@ -209,6 +209,32 @@ test("dashboard enforces authentication and returns after sign-in", async () => 
   await ui.click(button("Sign in"));
   await heading("Market overview");
 });
+test.each(["/login", "/register"])(
+  "%s reveals and re-masks a typed password without submitting",
+  async (path) => {
+    const ui = start(path);
+    const input = await screen.findByLabelText("Password");
+    await ui.type(input, "sample-password");
+    expect(input.type).toBe("password");
+    const toggle = button("Show password");
+    expect(toggle.getAttribute("aria-controls")).toBe(input.id);
+    expect(toggle.closest("label")).toBeNull();
+    await ui.click(toggle);
+    expect(input.type).toBe("text");
+    expect(input.value).toBe("sample-password");
+    expect(document.activeElement).toBe(input);
+    await ui.click(button("Hide password"));
+    expect(input.type).toBe("password");
+    expect(input.value).toBe("sample-password");
+    await ui.tab();
+    expect(document.activeElement).toBe(toggle);
+    await ui.keyboard("{Enter}");
+    expect(input.type).toBe("text");
+    await ui.keyboard(" ");
+    expect(input.type).toBe("password");
+    expect(requests.some((r) => r.url.endsWith(path))).toBe(false);
+  },
+);
 test("registration and password visibility", async () => {
   const ui = start("/register");
   await ui.type(screen.getByLabelText("Full name"), "Example User");
@@ -279,6 +305,26 @@ test("profile skills are normalized before saving", async () => {
   expect(
     JSON.parse(requests.find((r) => r.method === "put").data).skills,
   ).toEqual(["SQL", "Python"]);
+});
+test("settings reveals only the selected password field", async () => {
+  const ui = start("/settings", true);
+  await heading("Account settings");
+  const fields = [
+    ["Current password", "current password"],
+    ["New password", "new password"],
+    ["Confirm new password", "password confirmation"],
+  ];
+  const inputs = fields.map(([label]) => screen.getByLabelText(label));
+  for (const [index, [, name]] of fields.entries()) {
+    await ui.type(inputs[index], "sample-password");
+    await ui.click(button("Show " + name));
+    for (const [i, input] of inputs.entries())
+      expect(input.type).toBe(i === index ? "text" : "password");
+    await ui.click(button("Hide " + name));
+    expect(inputs[index].type).toBe("password");
+    expect(inputs[index].value).toBe("sample-password");
+  }
+  expect(requests.some((r) => r.method === "put")).toBe(false);
 });
 test("account protection prevents mismatched password submissions", async () => {
   const ui = start("/settings", true);

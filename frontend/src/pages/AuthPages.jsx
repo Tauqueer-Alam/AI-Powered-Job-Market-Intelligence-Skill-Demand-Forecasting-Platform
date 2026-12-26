@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { Eye, EyeOff, ArrowRight } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -10,12 +10,15 @@ export function Password({
   label = "Password",
   fresh = false,
 }) {
-  const [shown, show] = useState(false);
+  const id = useId();
+  const [shown, setShown] = useState(false);
+  const field = name === "confirm" ? "password confirmation" : label.toLowerCase();
   return (
-    <label>
-      {label}
+    <div className="password-field">
+      <label htmlFor={id}>{label}</label>
       <div className="password">
         <input
+          id={id}
           type={shown ? "text" : "password"}
           name={name}
           autoComplete={fresh ? "new-password" : "current-password"}
@@ -27,13 +30,15 @@ export function Password({
         <button
           type="button"
           className="icon"
-          aria-label={shown ? "Hide password" : "Show password"}
-          onClick={() => show(!shown)}
+          aria-controls={id}
+          aria-label={`${shown ? "Hide" : "Show"} ${field}`}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setShown((visible) => !visible)}
         >
-          {shown ? <EyeOff /> : <Eye />}
+          {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
         </button>
       </div>
-    </label>
+    </div>
   );
 }
 export default function AuthPage({ register = false }) {

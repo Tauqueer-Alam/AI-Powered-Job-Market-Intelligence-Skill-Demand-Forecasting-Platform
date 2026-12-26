@@ -1120,19 +1120,34 @@ details {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
+.password-field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
 .password {
   position: relative;
   display: flex;
 }
 .password input {
   width: 100%;
-  padding-right: 42px;
+  padding-right: 48px;
+}
+.password input::-ms-reveal {
+  display: none;
 }
 .password button {
   position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
+  right: 1px;
+  top: 0;
+  width: 44px;
+  height: 100%;
+}
+.password button:active {
+  transform: none;
+}
+.password button svg {
+  pointer-events: none;
 }
 .auth {
   display: grid;
