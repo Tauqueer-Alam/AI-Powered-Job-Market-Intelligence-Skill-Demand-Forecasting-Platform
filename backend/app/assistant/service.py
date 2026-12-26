@@ -20,6 +20,17 @@ class LLMProtocol(Protocol):
     def generate(self, *, system_instructions: str, evidence_context: str, user_question: str) -> GroundedLLMResponse: ...
 
 
+def practice_exercise(skill: str) -> str:
+    exercises = {
+        "Communication": "Explain a project to a teammate in plain language. Ask them to summarize it, then clarify anything they missed.",
+        "Artificial Intelligence": "Try an AI tool on a small task and compare its answers with examples you checked by hand.",
+        "Collaboration": "Share a draft project with a peer, ask for feedback and document what you changed.",
+        "Python": "Read a CSV file, check for missing values and write a short summary of the results.",
+        "SQL": "Join two tables, group the results and verify the totals by hand.",
+    }
+    return exercises.get(skill, f"Use {skill} in a small project and explain how you checked your work.")
+
+
 def skill_advice(data: dict) -> str:
     if not data:
         return (
@@ -42,14 +53,7 @@ def skill_advice(data: dict) -> str:
             "Pick one you would like to demonstrate and build a small project around it."
         )
     first = priorities[0]["skill"]
-    exercises = {
-        "Communication": "Explain a project to a teammate in plain language. Ask them to summarize it, then clarify anything they missed.",
-        "Artificial Intelligence": "Try an AI tool on a small task and compare its answers with examples you checked by hand.",
-        "Collaboration": "Share a draft project with a peer, ask for feedback and document what you changed.",
-        "Python": "Read a CSV file, check for missing values and write a short summary of the results.",
-        "SQL": "Join two tables, group the results and verify the totals by hand.",
-    }
-    exercise = exercises.get(first, f"Use {first} in a small project and explain how you checked your work.")
+    exercise = practice_exercise(first)
     entries = "\n".join(f"• {item['skill']} — {item['job_count']:,} listings" for item in priorities)
     profile = " I've left out skills already on your profile." if data["excluded_saved_skills"] else ""
     next_step = "" if data["role"] else '\n\nFor a closer match, try “Which skills should I learn for a data analyst role?”'
@@ -133,8 +137,19 @@ class AssistantService:
         answer = None
         model_name = None
         if context and self.llm and intent != "forecast":
+            instructions = system_instructions()
+            if intent == "skill_advice":
+                # Give the model the same practical starting point as the offline response.
+                context += "\n\nSUGGESTED GUIDANCE:\n" + skill_advice(sources[0]["data"])
+                instructions += (
+                    " Keep skill advice under 100 words. Lead with the first priority and its suggested exercise. "
+                    "Use only the listed priorities and give the sample size and mention counts. "
+                    "If priorities are empty, recommend practising a saved skill. Never assume a skill is missing. "
+                    "If no_saved_role_matches is true, explain that the figures cover the wider market. "
+                    "Only when no role is provided, end with an example of how to ask about a specific role."
+                )
             try:
-                result = self.llm.generate(system_instructions=system_instructions(intent),
+                result = self.llm.generate(system_instructions=instructions,
                                            evidence_context=context, user_question=content)
                 answer, model_name = result.text, result.model_name
             except ApplicationError as exc:

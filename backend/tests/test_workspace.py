@@ -10,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.assistant.llm import GroundedLLMResponse
 from app.assistant.service import AssistantService
 from app.assistant.rag import RetrievedChunk
 from app.core.config import get_settings
@@ -268,6 +269,30 @@ def test_advice_uses_saved_role_and_skills_but_explicit_role_wins(workspace):
     broader = ask("in which skills should i work")
     assert "wider market" in broader and "Python — 4 listings" in broader
     assert "couldn't find" in ask("Which skills should I focus on in Boston?")
+
+
+def test_gemini_advice_includes_exercise_and_filters_saved_skills(workspace, monkeypatch):
+    client, db = workspace
+    seed(db)
+    prompt = {}
+
+    class RecordingLLM:
+        def generate(self, **kwargs):
+            prompt.update(kwargs)
+            return GroundedLLMResponse(text="Start with SQL.", model_name="test")
+
+    service = AssistantService(rag=Guide(), llm=RecordingLLM())
+    monkeypatch.setattr(assistant, "get_assistant_service", lambda: service)
+    auth = account(client)
+    saved = {"target_role": "Python Engineer", "skills": ["Python", "Docker"]}
+    assert client.put("/api/v1/auth/me/profile", headers=auth, json=saved).status_code == 200
+    root = "/api/v1/assistant/sessions"
+    chat_id = client.post(root, headers=auth, json={}).json()["id"]
+    reply = client.post(f"{root}/{chat_id}/messages", headers=auth, json={"content": "in which skills should i work"})
+    assert reply.json()["assistant_message"]["content"] == "Start with SQL."
+    context = prompt["evidence_context"]
+    assert '"skill": "SQL"' in context and "Join two tables" in context
+    assert '"skill": "Python"' not in context and '"skill": "Docker"' not in context
 
 
 def test_shorter_forecast_does_not_inherit_prior_run(workspace):
