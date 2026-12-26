@@ -119,6 +119,27 @@ def test_growth_only_compares_same_boards_seven_days_apart(workspace):
     assert client.get(path + "?role=Engineer").json()["job_growth_percent"] is None
 
 
+def test_growth_keeps_the_last_matching_week_until_a_new_pair_is_ready(workspace):
+    from app.models.entities import BoardObservation
+
+    client, db = workspace
+    path = "/api/v1/analytics/overview"
+    with db.begin() as session:
+        for day, board, value in [(19, "A", 9), (19, "B", 1), (26, "A", 8), (26, "B", 0), (27, "A", 12)]:
+            session.add(BoardObservation(day=date(2026, 12, day), board=board, listings=value))
+    result = client.get(path).json()
+    assert result["growth_as_of"] == "2026-12-26"
+    assert result["growth_boards"] == 2
+    assert result["job_growth_percent"] == -20
+
+    with db.begin() as session:
+        session.add(BoardObservation(day=date(2027, 1, 2), board="A", listings=10))
+    result = client.get(path).json()
+    assert result["growth_as_of"] == "2027-01-02"
+    assert result["growth_boards"] == 1
+    assert result["job_growth_percent"] == 25
+
+
 def test_production_live_search_honours_shared_quota_and_never_stores_results(workspace, monkeypatch):
     from app.providers.base import ProviderSearchPage
     from app.routers.v1 import jobs

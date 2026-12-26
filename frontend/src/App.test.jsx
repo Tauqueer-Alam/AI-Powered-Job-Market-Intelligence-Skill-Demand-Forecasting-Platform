@@ -29,7 +29,7 @@ const profile = {
   full_name: "T Tester",
 };
 const metadata = { sample_size: 4 };
-let loggedIn, requests, saved, history, failNext, liveSearch;
+let loggedIn, requests, saved, history, failNext, liveSearch, weeklyGrowth;
 function route(path, method, data, url) {
   if (path === "auth/refresh") return loggedIn ? token : null;
   if (path === "auth/login" || path === "auth/register") {
@@ -72,6 +72,7 @@ function route(path, method, data, url) {
     };
   if (path === "analytics/overview")
     return {
+      ...weeklyGrowth,
       countries: ["GB"],
       total_jobs: 4,
       total_companies: 2,
@@ -208,6 +209,7 @@ function route(path, method, data, url) {
   throw Error("Unmocked " + path);
 }
 beforeEach(() => {
+  weeklyGrowth = null;
   liveSearch = null;
   loggedIn = false;
   requests = [];
@@ -314,6 +316,21 @@ test("the chart keeps calendar gaps and marks partial periods across month and y
     ["2025-12-29/2026-01-04", 3, false],
     ["2026-01-05/2026-01-11", undefined, true],
   ]);
+});
+test("weekly growth shows the matched dates even when the archive updated later", async () => {
+  weeklyGrowth = {
+    job_growth_percent: -10,
+    growth_as_of: "2026-11-29",
+    growth_boards: 2,
+    growth_previous: 10,
+    growth_current: 9,
+  };
+  const ui = start("/");
+  const card = await screen.findByRole("button", { name: /Job growth -10%/ });
+  expect(card.textContent).toMatch(/22\s*–\s*29 Nov 2026/);
+  expect(card.textContent).toContain("2 Greenhouse boards");
+  await ui.click(card);
+  await screen.findByText(/Openings went from 10 to 9/);
 });
 test("home preserves posting dates for salaries and skill links", async () => {
   const ui = start("/");

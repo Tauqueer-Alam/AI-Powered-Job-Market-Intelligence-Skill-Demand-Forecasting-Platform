@@ -5,8 +5,8 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import Select, distinct, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, and_, distinct, func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from app.services.markets import market_conditions
 from app.core.config import get_settings
@@ -196,6 +196,39 @@ def _scope_job_ids(frame: pd.DataFrame) -> list:
     return frame["id"].tolist() if not frame.empty else []
 
 
+def _weekly_growth(session: Session) -> dict:
+    """Use the most recent comparable week, even when a newer check has no baseline."""
+    current = BoardObservation
+    prior = aliased(BoardObservation)
+    prior_day = (
+        func.date(current.day, "-7 days")
+        if session.get_bind().dialect.name == "sqlite"
+        else current.day - 7
+    )
+    # Joining the two dates by board keeps confirmed zero counts and excludes failed checks.
+    comparison = session.execute(
+        select(current.day, func.count(), func.sum(prior.listings), func.sum(current.listings))
+        .select_from(current)
+        .join(prior, and_(prior.day == prior_day, prior.board == current.board))
+        .group_by(current.day)
+        .having(func.sum(prior.listings) > 0)
+        .order_by(current.day.desc())
+        .limit(1)
+    ).first()
+    if comparison is None:
+        return {"growth_as_of": session.scalar(select(func.max(current.day)))}
+
+    day, boards, before, after = comparison
+    return {
+        "growth_status": "matched_boards_weekly",
+        "growth_as_of": day,
+        "growth_boards": boards,
+        "growth_previous": before,
+        "growth_current": after,
+        "job_growth_percent": round((after - before) * 100 / before, 2),
+    }
+
+
 def overview(session: Session, filters: AnalyticsFilters) -> AnalyticsOverview:
     frame, scope_ids, undated_count = _load_scope(session, filters)
     ids = _scope_job_ids(frame)
@@ -209,24 +242,8 @@ def overview(session: Session, filters: AnalyticsFilters) -> AnalyticsOverview:
         or 0
     ) if ids else 0
     coverage = jobs_with_skill_data / total_jobs if total_jobs else None
-    # Compare only successfully read boards present at both snapshots. Posting dates
-    # and aggregates filtered by job attributes cannot be used to infer this change.
-    growth = {}
-    if filters == AnalyticsFilters():
-        latest = session.scalar(select(func.max(BoardObservation.day)))
-        if latest:
-            prior = latest - timedelta(days=7)
-            samples = {latest: {}, prior: {}}
-            for row in session.scalars(select(BoardObservation).where(BoardObservation.day.in_([prior, latest]))):
-                samples[row.day][row.board] = row.listings
-            matched = samples[latest].keys() & samples[prior].keys()
-            before = sum(samples[prior][b] for b in matched)
-            after = sum(samples[latest][b] for b in matched)
-            growth.update(growth_as_of=latest, growth_boards=len(matched))
-            if before:
-                growth.update(growth_previous=before, growth_current=after,
-                              job_growth_percent=round((after - before) * 100 / before, 2),
-                              growth_status="matched_boards_weekly")
+    # Board totals cannot be filtered by posting date or individual job attributes.
+    growth = _weekly_growth(session) if filters == AnalyticsFilters() else {}
 
     return AnalyticsOverview(
         metadata=_metadata(frame, filters, undated_count),

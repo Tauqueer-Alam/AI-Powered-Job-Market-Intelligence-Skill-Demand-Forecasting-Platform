@@ -42,6 +42,30 @@
   --tone: #159ab1;
   --tint: #e3f7fa;
 }
+.growth.falling {
+  --tone: #af403d;
+  --tint: #fff0ee;
+}
+.growth.rising {
+  --tone: #087b59;
+  --tint: #e6f7f0;
+}
+.growth:is(.falling, .rising) strong {
+  color: var(--tone);
+}
+.growth .growth-value {
+  flex-wrap: wrap;
+  gap: 3px 8px;
+}
+.growth-value small {
+  color: var(--sub);
+  font-size: 11.5px;
+  line-height: 1.45;
+  text-align: left;
+}
+.growth-value small span {
+  display: block;
+}
 .dashboard :is(.top-skill, .growth) strong {
   font-size: clamp(18px, 1.78cqi, 25px);
   letter-spacing: -0.035em;
@@ -565,5 +589,16 @@
   }
   .insights .tick {
     font-size: 9.5px;
+  }
+}
+@container (max-width: 325px) {
+  .dashboard .metric {
+    padding-inline: 8px;
+  }
+  .dashboard .metric-head {
+    gap: 4px;
+  }
+  .growth-value small {
+    font-size: 11px;
   }
 }

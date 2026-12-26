@@ -7,6 +7,8 @@ import {
   Trophy,
   Star,
   TrendingUp,
+  TrendingDown,
+  Minus,
   ChartSpline,
   Info,
   CalendarDays,
@@ -40,6 +42,17 @@ const metrics = [
   ["skills", "Unique skills", "total_skills", null, "purple"],
   ["locations", "Locations", "total_locations", null, "orange"],
 ];
+function growthWindow(asOf) {
+  const end = new Date(asOf);
+  const start = new Date(end);
+  start.setUTCDate(end.getUTCDate() - 7);
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).formatRange(start, end);
+}
 function exportCSV(rows, source, through) {
   const provider = sourceName(source).replace(/[^a-zA-Z0-9 _]/g, "");
   const lines = [
@@ -127,6 +140,20 @@ export default function DashboardPage() {
   const shown = postingWindow(rows, interval, params.start_date, through);
   const topSkill = skills.data?.distribution[0];
   const growth = data?.job_growth_percent;
+  const [GrowthIcon, growthTone] =
+    growth < 0
+      ? [TrendingDown, " falling"]
+      : growth > 0
+        ? [TrendingUp, " rising"]
+        : [growth === 0 ? Minus : ChartSpline, ""];
+  let growthLabel = "—";
+  if (growth != null)
+    growthLabel = (growth > 0 ? "+" : "") + count(growth) + "%";
+  else if (data) growthLabel = range ? "All time only" : "Awaiting comparison";
+  const week =
+    growth != null && data.growth_as_of
+      ? growthWindow(data.growth_as_of)
+      : null;
   const [, label, , , color] = metrics.find((m) => m[0] === field);
   return (
     <div className="dashboard">
@@ -230,29 +257,27 @@ export default function DashboardPage() {
           </div>
         </Link>
         <button
-          className="metric growth"
+          className={"metric growth" + growthTone}
           aria-expanded={growthInfo}
           aria-controls="growth-info"
           onClick={() => showGrowth(!growthInfo)}
         >
           <span className="metric-head">
             <i>
-              <TrendingUp size={18} />
+              <GrowthIcon size={18} />
             </i>
             Job growth <Info size={15} />
           </span>
-          <div>
-            <strong>
-              {growth == null
-                ? data
-                  ? range
-                    ? "All time only"
-                    : "More history needed"
-                  : "—"
-                : (growth > 0 ? "+" : "") + count(growth) + "%"}
-            </strong>
-            {growth != null && (
-              <small>7 days · {data.growth_boards} boards</small>
+          <div className="growth-value">
+            <strong>{growthLabel}</strong>
+            {week && (
+              <small>
+                {week}
+                <span>
+                  {count(data.growth_boards)} Greenhouse{" "}
+                  {data.growth_boards === 1 ? "board" : "boards"}
+                </span>
+              </small>
             )}
           </div>
         </button>
@@ -263,12 +288,18 @@ export default function DashboardPage() {
         {range ? (
           "Choose All time to see the latest weekly comparison."
         ) : growth == null ? (
-          "A percentage will appear once we have two comparable snapshots."
+          <>
+            {data?.growth_as_of && (
+              <>Latest check on {formatDate(data.growth_as_of)}. </>
+            )}
+            A percentage needs two checks with at least one opening in the
+            earlier sample.
+          </>
         ) : (
           <>
-            Openings changed from {count(data.growth_previous)} to{" "}
-            {count(data.growth_current)} across {count(data.growth_boards)}{" "}
-            boards in the week ending {formatDate(data.growth_as_of)}.
+            {week && <>The latest comparable week was {week}. </>}
+            Openings went from {count(data.growth_previous)} to{" "}
+            {count(data.growth_current)}.
           </>
         )}{" "}
         Job trends group collected listings by their posting dates.
