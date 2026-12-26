@@ -15,7 +15,12 @@ import {
   Check,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Chart, Sparkline, Bars } from "../components/Charts";
+import { Bars, Sparkline } from "../components/Charts";
+import {
+  PostingTrends,
+  postingWindow,
+  sourceName,
+} from "../components/PostingTrends";
 import {
   useData,
   endpoint,
@@ -38,11 +43,20 @@ const metrics = [
   ["skills", "Unique skills", "total_skills", null, "purple"],
   ["locations", "Locations", "total_locations", null, "orange"],
 ];
-function exportCSV(rows) {
+function exportCSV(rows, source, through) {
+  const provider = sourceName(source).replace(/[^a-zA-Z0-9 _]/g, "");
   const lines = [
-    "Period,Listings,Companies,Skills,Locations",
+    "Period,Listings,Companies,Skills,Locations,Source,Through",
     ...rows.map((r) =>
-      [r.period, r.count, r.companies, r.skills, r.locations].join(","),
+      [
+        r.period,
+        r.count,
+        r.companies,
+        r.skills,
+        r.locations,
+        provider,
+        through,
+      ].join(","),
     ),
   ];
   const url = URL.createObjectURL(
@@ -66,6 +80,7 @@ export default function DashboardPage() {
   const [interval, change] = useState("monthly"),
     [field, choose] = useState("count"),
     [compare, setCompare] = useState(false),
+    [selectedSource, setSource] = useState(null),
     [growthInfo, showGrowth] = useState(false),
     [range, select] = useState(0);
   const { sources } = useSaved();
@@ -81,19 +96,40 @@ export default function DashboardPage() {
       range && anchor ? new Date(anchor).toISOString().slice(0, 10) : null,
   };
   const overall = useData(endpoint("analytics/overview", params));
-  const trends = useData(endpoint("analytics/trends", { ...params, interval }));
+  const trends = useData(
+    endpoint("analytics/trends", {
+      ...params,
+      interval,
+      include_sources: true,
+    }),
+  );
   const skills = useData(endpoint("analytics/skills", { ...params, limit: 5 }));
   const locations = useData(
     endpoint("analytics/locations", { ...params, limit: 5 }),
   );
   const recent = useData(endpoint("jobs/library", { page_size: 5, ...params }));
   const data = overall.data;
-  const rows = trends.data?.breakdown || [];
+  const feeds = trends.data?.sources || [];
+  const providers = sources.data?.providers || [];
+  const names = [
+    ...new Set([
+      ...providers.map((p) => p.provider),
+      ...feeds.map((f) => f.source),
+    ]),
+  ];
+  const source =
+    selectedSource ?? (names.includes("greenhouse") ? "greenhouse" : "");
+  const selected = feeds.find((f) => f.source === source);
+  const rows = (source ? selected?.breakdown : trends.data?.breakdown) || [];
+  const sync =
+    providers.find((p) => p.provider === source)?.last_successful_sync ||
+    anchor;
+  const through = [sync?.slice(0, 10), params.end_date]
+    .filter(Boolean)
+    .sort()[0];
+  const shown = postingWindow(rows, interval, params.start_date, through);
   const topSkill = skills.data?.distribution[0];
   const growth = data?.job_growth_percent;
-  const shown = rows.slice(
-    interval === "daily" ? -24 : interval === "weekly" ? -12 : -6,
-  );
   const [, label, , , color] = metrics.find((m) => m[0] === field);
   return (
     <div className="dashboard">
@@ -142,7 +178,8 @@ export default function DashboardPage() {
         </label>
         <button
           className="primary"
-          onClick={() => exportCSV(rows)}
+          onClick={() => exportCSV(rows, source, through)}
+          title={"Export posting dates for " + sourceName(source)}
           disabled={!rows.length}
         >
           <Download />
@@ -167,7 +204,13 @@ export default function DashboardPage() {
             </span>
             <div>
               <strong>{count(data?.[prop])}</strong>
-              <Sparkline values={shown.slice(-12).map((r) => r[key])} />
+              {source ? (
+                <small className="footnote" aria-hidden="true">
+                  All sources
+                </small>
+              ) : (
+                <Sparkline values={shown.slice(-12).map((r) => r[key])} />
+              )}
             </div>
           </button>
         ))}
@@ -243,13 +286,31 @@ export default function DashboardPage() {
         >
           <div className="legend">
             <select
+              aria-label="Posting source"
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+            >
+              <option value="">
+                All sources ({count(trends.data?.metadata?.dated_sample_size)})
+              </option>
+              {names.map((name) => (
+                <option key={name} value={name}>
+                  {sourceName(name)} (
+                  {count(
+                    feeds.find((f) => f.source === name)?.dated_count ?? 0,
+                  )}
+                  )
+                </option>
+              ))}
+            </select>
+            <select
               aria-label="Trend metric"
               value={field}
               onChange={(e) => choose(e.target.value)}
             >
-              {metrics.map(([key, title, prop]) => (
+              {metrics.map(([key, title]) => (
                 <option key={key} value={key}>
-                  {title} ({count(data?.[prop])})
+                  {title}
                 </option>
               ))}
             </select>
@@ -264,26 +325,18 @@ export default function DashboardPage() {
           </div>
           <State query={trends}>
             {() => (
-              <Chart
+              <PostingTrends
                 rows={shown}
                 interval={interval}
                 field={field}
                 label={label}
                 comparison={compare && field === "count"}
+                source={source}
+                feeds={feeds}
+                through={through}
               />
             )}
           </State>
-          {shown.length > 0 && (
-            <small className="footnote">
-              Latest {shown.length} observed{" "}
-              {interval === "daily"
-                ? "days"
-                : interval === "weekly"
-                  ? "weeks"
-                  : "months"}{" "}
-              · Gaps omitted
-            </small>
-          )}
         </Panel>
         <Panel
           className="skill-preview"

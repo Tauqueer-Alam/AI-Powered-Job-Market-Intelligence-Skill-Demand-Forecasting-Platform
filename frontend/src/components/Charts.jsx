@@ -113,15 +113,9 @@ function curve(pts) {
     .join(" ");
 }
 export function Sparkline({ values }) {
-  const id = useId();
   if (values.length < 2) return null;
-  const max = Math.max(1, ...values),
-    path = curve(
-      values.map((n, i) => [
-        (i * 98) / (values.length - 1) + 1,
-        34 - (30 * n) / max,
-      ]),
-    );
+  const max = Math.max(1, ...values.filter(Number.isFinite));
+  const step = 100 / values.length;
   return (
     <svg
       className="spark"
@@ -129,20 +123,21 @@ export function Sparkline({ values }) {
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      <defs>
-        <linearGradient id={id} x2="0" y2="1">
-          <stop stopColor="currentColor" stopOpacity=".2" />
-          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={path + " L99 36 H1Z"} fill={"url(#" + id + ")"} />
-      <path
-        d={path}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        vectorEffect="non-scaling-stroke"
-      />
+      {values.map(
+        (n, i) =>
+          n != null && (
+            <rect
+              key={i}
+              x={i * step}
+              y={36 - (34 * n) / max}
+              width={step * 0.7}
+              height={(34 * n) / max}
+              fill="currentColor"
+              rx="1.5"
+              opacity=".74"
+            />
+          ),
+      )}
     </svg>
   );
 }

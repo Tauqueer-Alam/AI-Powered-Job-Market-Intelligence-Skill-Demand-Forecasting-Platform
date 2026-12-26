@@ -107,6 +107,19 @@
   flex-wrap: wrap;
   gap: 5px 12px;
 }
+.trends .legend select {
+  flex: 1;
+  min-width: 105px;
+}
+.trends .legend button {
+  width: 100%;
+  font-size: 11px;
+  margin-top: 3px;
+}
+.trends .legend select:first-child {
+  flex: 1.25;
+  color: #136448;
+}
 .insights select {
   min-height: 28px;
   font: inherit;
@@ -119,11 +132,115 @@
   border-radius: 6px;
   text-overflow: ellipsis;
 }
-.insights .chart-wrap {
-  padding: 23px 22px 33px 38px;
+.posting-plot {
+  height: clamp(112px, 10cqi, 149px);
+  position: relative;
+  display: flex;
+  margin: 27px 10px 33px 36px;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--line);
+  background: repeating-linear-gradient(#e5ede9 0 1px, transparent 1px 50%);
 }
-.insights .plot {
-  height: clamp(125px, 11cqi, 160px);
+.posting-axis {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  right: calc(100% + 7px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+  color: var(--sub);
+  font-size: 10px;
+  line-height: 12px;
+}
+.posting-period {
+  position: relative;
+  flex: 1;
+  display: flex;
+  gap: 1px;
+  align-items: end;
+  justify-content: center;
+  cursor: crosshair;
+}
+.posting-period > i {
+  width: min(59%, 31px);
+  border-radius: 4px 4px 0 0;
+  background: var(--tone);
+}
+.posting-period.partial > i {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #ffffff90 0 3px,
+    transparent 3px 6px
+  );
+}
+.posting-period > i.compare-bar {
+  background-color: #8872e9;
+}
+.posting-period:has(.compare-bar) > i {
+  width: 36%;
+}
+.posting-period > b {
+  position: absolute;
+  font-size: 11px;
+  padding-bottom: 3px;
+}
+.posting-period .tick {
+  left: 50%;
+  top: calc(100% + 7px);
+  font-size: 10.5px;
+  color: var(--sub);
+}
+.posting-period .tooltip {
+  display: none;
+  width: max-content;
+  max-width: 168px;
+  pointer-events: none;
+  top: -14px;
+}
+.posting-period:is(:hover, :focus) .tooltip {
+  display: block;
+}
+.no-point {
+  font-size: 10px;
+  color: var(--sub);
+  margin-bottom: 3px;
+}
+.posting-warning,
+.posting-info {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.5;
+  font-size: 12px;
+}
+.posting-warning {
+  color: #895314;
+}
+.posting-info summary {
+  font-weight: 580;
+  color: var(--green);
+}
+.posting-info p {
+  margin: 6px 0;
+  font-size: 12px;
+}
+.posting-info table {
+  min-width: 0;
+  width: 100%;
+  font-size: 11px;
+  table-layout: fixed;
+}
+.posting-info :is(td, th) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  padding: 4px;
+}
+.posting-info caption {
+  text-align: left;
+  font-weight: 600;
+  padding: 4px;
 }
 .insights .footnote {
   display: block;

@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import App from "./App";
 import { api, setAccessToken } from "./api/client";
 import { safeUrl } from "./components/Shared";
+import { postingWindow } from "./components/PostingTrends";
 
 const job = {
   id: "abc",
@@ -28,7 +29,7 @@ const profile = {
 };
 const metadata = { sample_size: 4 };
 let loggedIn, requests, saved, history, failNext;
-function route(path, method, data) {
+function route(path, method, data, url) {
   if (path === "auth/refresh") return loggedIn ? token : null;
   if (path === "auth/login" || path === "auth/register") {
     loggedIn = true;
@@ -63,16 +64,43 @@ function route(path, method, data) {
       snippet_jobs: 3,
       jobs_with_skill_data: 3,
     };
-  if (path === "analytics/trends")
+  if (path === "analytics/trends") {
+    const interval = new URL(url, "https://test.local").searchParams.get(
+      "interval",
+    );
+    const period = {
+      monthly: "2026-11",
+      weekly: "2026-11-30/2026-12-06",
+      daily: "2026-12-01",
+    }[interval];
+    const point = (n) => ({
+      period,
+      count: n,
+      skills: 1,
+      locations: 1,
+      companies: 1,
+    });
     return {
-      breakdown: [1, 2, 3].map((n) => ({
-        period: "2026-12-0" + n,
-        count: n,
-        skills: n,
-        locations: 1,
-        companies: 2,
-      })),
+      metadata: { dated_sample_size: 4 },
+      breakdown: [point(4)],
+      sources: [
+        {
+          source: "greenhouse",
+          dated_count: 1,
+          peak_date: "2026-11-05",
+          peak_count: 1,
+          breakdown: [point(1)],
+        },
+        {
+          source: "youth4work",
+          dated_count: 3,
+          peak_date: "2026-11-09",
+          peak_count: 3,
+          breakdown: [point(3)],
+        },
+      ],
     };
+  }
   if (path === "analytics/skills" || path === "analytics/programming-languages")
     return {
       metadata,
@@ -178,6 +206,7 @@ beforeEach(() => {
       path,
       config.method,
       config.data && JSON.parse(config.data),
+      config.url,
     );
     if (data === null || failNext === path) {
       failNext = false;
@@ -215,7 +244,7 @@ test("overview changes metrics and intervals without duplicate refresh", async (
   await ui.click(button(/Companies 2/));
   await screen.findByText("Companies by posting date");
   await ui.click(button("weekly"));
-  await screen.findByText(/observed weeks/);
+  await screen.findByText(/calendar weeks/);
   expect(requests.filter((r) => r.url.endsWith("/refresh"))).toHaveLength(1);
   await ui.selectOptions(screen.getByLabelText("Posting date range"), "30");
   await waitFor(() =>
@@ -223,6 +252,51 @@ test("overview changes metrics and intervals without duplicate refresh", async (
       true,
     ),
   );
+});
+test("job trends show original publication dates and keep the unmodified total accessible", async () => {
+  const ui = start("/");
+  const selector = await screen.findByLabelText("Posting source");
+  await screen.findByRole("group", { name: /Nov 2026, Job listings · 1/ });
+  expect(selector.value).toBe("greenhouse");
+  expect(requests.some((r) => r.url.includes("include_sources=true"))).toBe(
+    true,
+  );
+  await ui.click(screen.getByText("Why Greenhouse?"));
+  await screen.findByText(/3 of 3 Youth4work listings share 9 Nov 2026/);
+  await ui.selectOptions(selector, "");
+  await screen.findByRole("group", {
+    name: /Nov 2026, Job listings · 4, Greenhouse · 1, Youth4work · 3/,
+  });
+  await screen.findByText(/3 Youth4work listings share 9 Nov 2026/);
+  await ui.selectOptions(selector, "youth4work");
+  await screen.findByRole("group", { name: /Nov 2026, Job listings · 3/ });
+  expect(button("Job listings 4")).toBeTruthy();
+});
+test("the chart keeps calendar gaps and marks partial periods across month and year boundaries", () => {
+  const rows = postingWindow(
+    [
+      { period: "2025-12", count: 4 },
+      { period: "2026-02", count: 2 },
+    ],
+    "monthly",
+    "2025-12-08",
+    "2026-02-26",
+  );
+  expect(rows.map((r) => [r.period, r.count, r.partial])).toEqual([
+    ["2025-12", 4, true],
+    ["2026-01", undefined, false],
+    ["2026-02", 2, true],
+  ]);
+  const weeks = postingWindow(
+    [{ period: "2025-12-29/2026-01-04", count: 3 }],
+    "weekly",
+    "2025-12-29",
+    "2026-01-06",
+  );
+  expect(weeks.map((r) => [r.period, r.count, r.partial])).toEqual([
+    ["2025-12-29/2026-01-04", 3, false],
+    ["2026-01-05/2026-01-11", undefined, true],
+  ]);
 });
 test("home preserves posting dates for salaries and skill links", async () => {
   const ui = start("/");

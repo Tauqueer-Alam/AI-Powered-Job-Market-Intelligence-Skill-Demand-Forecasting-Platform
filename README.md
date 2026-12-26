@@ -23,7 +23,8 @@ docker run --rm -p 127.0.0.1:10000:10000 -e DATABASE_URL -e JWT_SECRET_KEY talen
 
 ## Using the app
 
-- The public overview at `/` shows the current collection. Select any metric to chart it. Compare companies with listing counts, switch time intervals and export the selected range as CSV. Date presets end on the last collection date. The chart omits unobserved periods.
+- The public overview at `/` shows the current collection. Job trends defaults to Greenhouse when available because it provides first-publication dates. Choose All sources or another provider in the chart to inspect other posting dates. The selector scopes the chart and CSV export. Dashboard totals still include all sources.
+- The graph shows up to six calendar months, twelve weeks or twenty-four days. Stripes mark periods cut short by the date range or collection cutoff. A dash means no dated observations. The CSV includes all observed periods for the selected range and source. A snapshot of listings cannot establish market growth.
 - Use Ctrl K to search the job library. Select a skill or location to drill down. Job details identify excerpts and link to the original listing. Stored search works when external accounts are offline.
 - Sign in for `/dashboard`, saved jobs, profile editing, skill-gap analysis, password changes and persistent conversations. Public analytics, forecasts and local assistant answers remain available without an account. Only an administrator can train forecasts.
 - The latest validation results and limitations are in [TEST_REPORT.md](TEST_REPORT.md). [ARCHITECTURE.md](ARCHITECTURE.md) describes the original design.
@@ -133,7 +134,7 @@ Analytics use persisted, non-demo `Jobs`, `Companies`, and `JobSkills` rows only
 | `GET /api/v1/analytics/companies` | Listing counts by company plus unattributed listing count. |
 | `GET /api/v1/analytics/salaries` | Salary distributions separated by currency, pay period, and source predicted flag; missing salary count included. |
 | `GET /api/v1/analytics/experience` | Inferred level counts with explicit labels and an Unspecified bucket. |
-| `GET /api/v1/analytics/trends` | Daily, weekly or monthly counts based on `posted_at`; undated rows are excluded from the series and counted separately. |
+| `GET /api/v1/analytics/trends` | Daily, weekly or monthly counts by UTC posting date. Undated rows are counted separately. Pass `include_sources=true` for per-provider counts and peak posting dates within the same filters. |
 | `GET /api/v1/analytics/emerging-skills` | Skill-count changes between equal adjacent date windows, with both job and skill-bearing sample sizes. Returns `insufficient_history` until the configured minimum skill-bearing job count exists in both windows. |
 
 All endpoints accept `location`, `role`, `experience_level` (`entry`, `mid`, `senior`, `lead`, `executive`, `unspecified`), `start_date`, and `end_date`. Dates are inclusive and apply to `posted_at`; rows without a posting date remain visible in the undated count but cannot enter a date-bounded sample or trend.
