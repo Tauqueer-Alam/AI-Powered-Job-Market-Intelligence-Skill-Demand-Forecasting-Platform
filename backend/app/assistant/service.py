@@ -20,6 +20,42 @@ class LLMProtocol(Protocol):
     def generate(self, *, system_instructions: str, evidence_context: str, user_question: str) -> GroundedLLMResponse: ...
 
 
+def skill_advice(data: dict) -> str:
+    if not data:
+        return (
+            "I couldn't find skill mentions for that search. Try a broader job title or leave out "
+            "the location. You can also compare a few job descriptions and practise a skill they share."
+        )
+    scope = f" for {data['role']}" if data["role"] else ""
+    if data["location"]:
+        scope += f" in {data['location']}"
+    sample = (
+        f"Of {data['job_count']:,} listings{scope}, {data['jobs_with_skill_data']:,} mention skills. "
+        "Check individual listings to see which skills are required."
+    )
+    if data["no_saved_role_matches"]:
+        sample = "I found no skill data for your saved role, so I checked the wider market. " + sample
+    priorities = data["priorities"]
+    if not priorities:
+        return (
+            f"{sample}\n\nYour profile already lists all the skills found in this sample. "
+            "Pick one you would like to demonstrate and build a small project around it."
+        )
+    first = priorities[0]["skill"]
+    exercises = {
+        "Communication": "Explain a project to a teammate in plain language. Ask them to summarize it, then clarify anything they missed.",
+        "Artificial Intelligence": "Try an AI tool on a small task and compare its answers with examples you checked by hand.",
+        "Collaboration": "Share a draft project with a peer, ask for feedback and document what you changed.",
+        "Python": "Read a CSV file, check for missing values and write a short summary of the results.",
+        "SQL": "Join two tables, group the results and verify the totals by hand.",
+    }
+    exercise = exercises.get(first, f"Use {first} in a small project and explain how you checked your work.")
+    entries = "\n".join(f"• {item['skill']} — {item['job_count']:,} listings" for item in priorities)
+    profile = " I've left out skills already on your profile." if data["excluded_saved_skills"] else ""
+    next_step = "" if data["role"] else '\n\nFor a closer match, try “Which skills should I learn for a data analyst role?”'
+    return f"I'd start with {first}. {exercise}\n\n{sample}{profile}\n\n{entries}{next_step}"
+
+
 def local_answer(intent, sources, chunks):
     """A deterministic answer can always use local evidence, even without the LLM."""
     if intent in {"greeting", "help"}:
@@ -31,6 +67,8 @@ def local_answer(intent, sources, chunks):
     if intent == "thanks":
         return "You're welcome! Good luck with your next step."
     data = sources[0]["data"] if sources else {}
+    if intent == "skill_advice":
+        return skill_advice(data)
     if intent == "market_skills" and data:
         entries = "\n".join(f"• {item['skill']} — {item['job_count']} listings" for item in data["skills"][:5])
         return (f"Of {data['job_count']} matching listings, {data['jobs_with_skill_data']} have skill evidence. "
@@ -96,7 +134,7 @@ class AssistantService:
         model_name = None
         if context and self.llm and intent != "forecast":
             try:
-                result = self.llm.generate(system_instructions=system_instructions(),
+                result = self.llm.generate(system_instructions=system_instructions(intent),
                                            evidence_context=context, user_question=content)
                 answer, model_name = result.text, result.model_name
             except ApplicationError as exc:

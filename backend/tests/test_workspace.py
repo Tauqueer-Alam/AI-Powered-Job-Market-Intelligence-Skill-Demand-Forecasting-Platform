@@ -215,6 +215,61 @@ def test_chat_falls_back_to_cited_evidence_and_preserves_history(workspace):
     assert "Python" in response.json()["answer"] and "4 matching" in response.json()["answer"]
 
 
+@pytest.mark.parametrize("question", [
+    "in which skills should i work",
+    "What skills should I work on?",
+    "Which skills should I learn to become a Python engineer?",
+    "In which skills should I focus for Python engineers in Leeds?",
+    "What should I learn next?",
+])
+def test_guest_skill_advice_uses_verified_demand(workspace, question):
+    client, db = workspace
+    seed(db)
+    result = client.post("/api/v1/assistant/public/messages", json={"content": question}).json()
+    assert result["intent"] == "skill_advice"
+    assert "start with Python" in result["answer"]
+    assert "CSV" in result["answer"] and "Python — 4 listings" in result["answer"]
+    assert result["citations"][0]["source_id"] == "analytics/skills"
+    assert result["model_name"] is None
+
+
+def test_advice_respects_explicit_location_without_inventing_a_match(workspace):
+    client, db = workspace
+    seed(db)
+    path = "/api/v1/assistant/public/messages"
+    result = client.post(path, json={"content": "In which skills should I work in Boston?"}).json()
+    assert not result["citations"] and "couldn't find skill mentions" in result["answer"]
+    assert "Python" not in result["answer"]
+
+
+def test_advice_uses_saved_role_and_skills_but_explicit_role_wins(workspace):
+    client, db = workspace
+    seed(db)
+    auth = account(client)
+    profile = "/api/v1/auth/me/profile"
+    saved = {"target_role": "Python Engineer", "skills": ["Python"]}
+    assert client.put(profile, headers=auth, json=saved).status_code == 200
+    root = "/api/v1/assistant/sessions"
+    chat_id = client.post(root, headers=auth, json={}).json()["id"]
+
+    def ask(content):
+        reply = client.post(f"{root}/{chat_id}/messages", headers=auth, json={"content": content})
+        return reply.json()["assistant_message"]["content"]
+
+    advice = ask("in which skills should i work")
+    assert "for Python Engineer" in advice and "start with Docker" in advice
+    assert "Python —" not in advice and "SQL — 3 listings" in advice
+    assert "couldn't find" in ask("Which skills should I learn for a designer role?")
+    saved["skills"] = ["Python", "SQL", "Docker"]
+    assert client.put(profile, headers=auth, json=saved).status_code == 200
+    assert "already lists all" in ask("Which skills should I focus on?")
+    saved = {"target_role": "Designer", "skills": []}
+    assert client.put(profile, headers=auth, json=saved).status_code == 200
+    broader = ask("in which skills should i work")
+    assert "wider market" in broader and "Python — 4 listings" in broader
+    assert "couldn't find" in ask("Which skills should I focus on in Boston?")
+
+
 def test_shorter_forecast_does_not_inherit_prior_run(workspace):
     client, db = workspace
     with db() as s:
