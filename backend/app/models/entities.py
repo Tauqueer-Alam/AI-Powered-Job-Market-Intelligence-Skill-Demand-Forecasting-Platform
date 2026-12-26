@@ -35,6 +35,23 @@ class TimestampMixin:
     )
 
 
+class BoardObservation(Base):
+    """Daily count of open India listings from a successfully read employer board."""
+    __tablename__ = "board_observations"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    board: Mapped[str] = mapped_column(String(80), primary_key=True)
+    listings: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class DailyUsage(Base):
+    __tablename__ = "daily_usage"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    scope: Mapped[str] = mapped_column(String(100), primary_key=True)
+    requests: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class User(TimestampMixin, Base):
     __tablename__ = "users"
     __table_args__ = (

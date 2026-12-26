@@ -76,6 +76,77 @@ def account(client, email="review@example.com"):
     return {"Authorization": "Bearer " + result.json()["access_token"]}
 
 
+def test_feed_requires_workflow_and_preserves_jobs_and_bookmarks(workspace):
+    from app.routers.v1.feed import verify_workflow
+
+    client, db = workspace
+    auth = account(client)
+    path = "/api/v1/feed/refresh"
+    item = {"job": {"source": "greenhouse", "source_job_id": "example:456",
+                    "country_code": "IN", "title": "Python developer",
+                    "company_name": "An employer", "posted_at": "2025-11-02T12:00:00Z",
+                    "source_url": "https://example.com/jobs/456"}, "skills": {"Python": 0.92}}
+    payload = {"items": [item], "boards": {"example": 1}}
+    assert client.post(path, json=payload).status_code == 403
+    assert client.post(path, json=payload, headers=auth).status_code == 403
+    app.dependency_overrides[verify_workflow] = lambda: None
+    assert client.post(path, json=payload).json()["changed"] == 1
+    job = client.get("/api/v1/jobs/library?recently_seen=true").json()["jobs"][0]
+    saved = "/api/v1/jobs/saved"
+    assert client.put(saved + "/" + job["id"], headers=auth).is_success
+    assert client.post(path, json=payload).json()["changed"] == 0
+    item["skills"] = {"SQL": 0.9}
+    assert client.post(path, json=payload).json()["changed"] == 1
+    assert client.get(saved, headers=auth).json()[0]["id"] == job["id"]
+    assert client.get("/api/v1/jobs/library?skill=Python").json()["total_results"] == 0
+    assert client.get("/api/v1/jobs/library?skill=SQL").json()["total_results"] == 1
+    item["job"]["source"] = "adzuna"
+    assert client.post(path, json=payload).status_code == 422
+    assert client.get("/api/v1/jobs/library").json()["total_results"] == 1
+
+
+def test_growth_only_compares_same_boards_seven_days_apart(workspace):
+    from app.models.entities import BoardObservation
+
+    client, db = workspace
+    path = "/api/v1/analytics/overview"
+    with db.begin() as session:
+        for day, board, value in [(1, "A", 10), (1, "B", 5), (7, "A", 80), (8, "A", 12), (8, "C", 45)]:
+            session.add(BoardObservation(day=date(2026, 2, day), board=board, listings=value))
+    response = client.get(path).json()
+    assert response["growth_boards"] == 1 and response["job_growth_percent"] == 20
+    assert response["growth_previous"] == 10 and response["growth_current"] == 12
+    assert client.get(path + "?role=Engineer").json()["job_growth_percent"] is None
+
+
+def test_production_live_search_honours_shared_quota_and_never_stores_results(workspace, monkeypatch):
+    from app.providers.base import ProviderSearchPage
+    from app.routers.v1 import jobs
+
+    client, db = workspace
+    auth = account(client)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "jsearch_api_enabled", True)
+    monkeypatch.setattr(settings, "jsearch_persistence_allowed", False)
+    monkeypatch.setattr(settings, "jsearch_daily_budget", 1)
+    calls = []
+
+    class Provider:
+        source_name = "jsearch"
+        def search(self, **kwargs):
+            calls.append(kwargs)
+            item = ProviderJob(source="jsearch", source_job_id="js1", title="Engineer", country_code="IN")
+            return ProviderSearchPage(source="jsearch", page=1, page_size=10, total_results=1, jobs=[item])
+
+    monkeypatch.setattr(jobs, "get_job_provider", lambda settings: Provider())
+    path = "/api/v1/jobs?title=developer"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=auth).json()["persisted"] is False
+    assert client.get(path, headers=auth).status_code == 429
+    assert len(calls) == 1 and client.get("/api/v1/jobs/library").json()["total_results"] == 0
+
+
 def seed(db):
     jobs = [
         ProviderJob(source="fixture", source_job_id=str(i), title="Python Engineer",

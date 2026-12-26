@@ -5,7 +5,8 @@ from threading import Lock
 from functools import lru_cache
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from app.providers.limits import check_burst
 from sqlalchemy.orm import Session
 
 from app.assistant.llm import GeminiLLMService
@@ -132,7 +133,9 @@ def send_chat_message(
 @router.post("/public/messages")
 def send_public_message(
     payload: ChatMessageCreate,
+    request: Request,
     session: Session = Depends(get_db),
 ) -> dict[str, object]:
-    service = get_assistant_service()
-    return service.answer_public(session, content=payload.content)
+    if get_settings().environment == "production":
+        check_burst("guest_chat", request.client.host if request.client else "unknown", 30)
+    return get_assistant_service().answer_public(session, content=payload.content)

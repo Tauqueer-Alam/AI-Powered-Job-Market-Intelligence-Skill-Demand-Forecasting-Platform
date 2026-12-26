@@ -28,6 +28,10 @@ class AnalyticsOverview(BaseModel):
     skill_extraction_coverage: float | None
     job_growth_percent: float | None = None
     growth_status: str = "insufficient_historical_data"
+    growth_as_of: date | None = None
+    growth_boards: int = 0
+    growth_previous: int | None = None
+    growth_current: int | None = None
 
 
 class DistributionItem(BaseModel):
@@ -91,6 +95,7 @@ class DataSourceStatsResponse(BaseModel):
     jobs_with_extracted_skills: int
     last_successful_sync: datetime | None
     refresh_status: str
+    live_search: str | None = None
 
 
 class SalaryAnalysisResponse(BaseModel):

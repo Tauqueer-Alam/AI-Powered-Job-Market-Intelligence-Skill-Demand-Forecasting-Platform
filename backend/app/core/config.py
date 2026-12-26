@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     jsearch_persistence_allowed: bool = False
     jsearch_requests_per_minute: int = Field(default=10, gt=0, le=60)
     jsearch_timeout_seconds: float = Field(default=30.0, gt=0, le=60)
+    jsearch_daily_budget: int = Field(default=5, ge=0, le=10000)
     demo_data_enabled: bool = True
     job_collection_enabled: bool = False
     job_collection_interval_hours: int = Field(default=24, ge=1, le=168)

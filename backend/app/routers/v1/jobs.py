@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 from fastapi.security import HTTPAuthorizationCredentials
 
 from app.core.config import get_settings
+from app.core.exceptions import ApplicationError
+from app.providers.limits import reserve_daily
 from app.database.session import get_db
 from app.providers.base import JobProvider
 from app.routers.deps import bearer_scheme, get_current_user
@@ -31,8 +33,19 @@ def search_job_listings(
 ) -> JobSearchResponse:
     settings = get_settings()
     if settings.jsearch_api_enabled or settings.adzuna_api_enabled:
-        get_current_user(credentials, session)
+        user = get_current_user(credentials, session)
     provider: JobProvider = get_job_provider(settings)
+    if settings.jsearch_api_enabled and settings.environment == "production":
+        if not any(value and value.strip() for value in (title, keywords, location)):
+            raise ApplicationError(422, "search_required", "Enter a job title or location for a live search.")
+        if page != 1:
+            raise ApplicationError(422, "single_page", "Narrow your search to see other live results.")
+        if not reserve_daily(session, f"jsearch:{user.id}", 2) or not reserve_daily(
+            session, "jsearch", settings.jsearch_daily_budget
+        ):
+            session.rollback()
+            raise ApplicationError(429, "daily_search_limit", "Today's live search limit has been reached. Search stored jobs or try again tomorrow.")
+        session.commit()
     results = search_jobs(
         session,
         title=title,

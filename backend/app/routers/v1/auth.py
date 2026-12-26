@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.exceptions import ApplicationError
+from app.providers.limits import check_burst
 from app.database.session import get_db
 from app.models import User, UserSession
 from sqlalchemy import update
@@ -66,9 +67,12 @@ def token_response(user: User, access_token: str, expires_in: int) -> TokenRespo
 @router.post("/register", response_model=TokenResponse, status_code=201)
 def register(
     payload: RegisterRequest,
+    request: Request,
     response: Response,
     session: Session = Depends(get_db),
 ) -> TokenResponse:
+    if get_settings().environment == "production":
+        check_burst("register", request.client.host if request.client else "unknown", 8)
     user = register_user(session, payload)
     access_token, refresh_token, expires_in = issue_tokens(session, user)
     set_refresh_cookie(response, refresh_token)
@@ -78,9 +82,12 @@ def register(
 @router.post("/login", response_model=TokenResponse)
 def login(
     payload: LoginRequest,
+    request: Request,
     response: Response,
     session: Session = Depends(get_db),
 ) -> TokenResponse:
+    if get_settings().environment == "production":
+        check_burst("login", request.client.host if request.client else "unknown", 20)
     user = authenticate_user(session, str(payload.email), payload.password.get_secret_value())
     access_token, refresh_token, expires_in = issue_tokens(session, user)
     set_refresh_cookie(response, refresh_token)

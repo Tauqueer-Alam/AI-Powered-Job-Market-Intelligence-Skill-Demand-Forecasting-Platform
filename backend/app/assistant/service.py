@@ -9,6 +9,8 @@ from app.assistant.rag import RAGService
 from app.assistant.schemas import ChatMessageRead, ChatMessageResponse
 from app.assistant.sessions import get_user_session
 from app.core.exceptions import ApplicationError
+from app.core.config import get_settings
+from app.providers.limits import reserve_daily
 from app.models import ChatMessage
 
 logger = logging.getLogger(__name__)
@@ -136,7 +138,15 @@ class AssistantService:
         ]).strip()
         answer = None
         model_name = None
-        if context and self.llm and intent != "forecast":
+        generate = bool(context and self.llm and intent != "forecast")
+        if generate and user and get_settings().environment == "production":
+            generate = reserve_daily(session, f"gemini:{user.id}", 25) and reserve_daily(session, "gemini", 250)
+            # Release row locks and the connection before calling the external service.
+            if generate:
+                session.commit()
+            else:
+                session.rollback()
+        if generate:
             instructions = system_instructions()
             if intent == "skill_advice":
                 # Give the model the same practical starting point as the offline response.

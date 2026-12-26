@@ -9,6 +9,8 @@ from sqlalchemy import Select, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.services.markets import market_conditions
+from app.core.config import get_settings
+from app.models.entities import BoardObservation
 from app.models import Company, Job, JobSkill, Skill
 from app.schemas.analytics import (
     AnalyticsMetadata,
@@ -88,7 +90,7 @@ def _base_filters(filters: AnalyticsFilters) -> list:
     return conditions
 
 
-def _rows_statement() -> Select:
+def _rows_statement(*, descriptions: bool = False) -> Select:
     return select(
         Job.id.label("id"),
         Job.source.label("source"),
@@ -103,17 +105,17 @@ def _rows_statement() -> Select:
         Job.salary_period.label("salary_period"),
         Job.salary_is_predicted.label("salary_is_predicted"),
         Job.posted_at.label("posted_at"),
-        Job.description.label("description"),
+        *([Job.description.label("description")] if descriptions else []),
         Job.description_is_snippet.label("description_is_snippet"),
     ).select_from(Job).outerjoin(Company, Job.company_id == Company.id)
 
 
-def _load_scope(session: Session, filters: AnalyticsFilters) -> tuple[pd.DataFrame, Select, int]:
+def _load_scope(session: Session, filters: AnalyticsFilters, *, classify: bool = False) -> tuple[pd.DataFrame, Select, int]:
     conditions = _base_filters(filters)
     scope_ids = select(Job.id).where(*conditions)
 
     if filters.experience_level:
-        base_rows = session.execute(_rows_statement().where(*conditions)).mappings().all()
+        base_rows = session.execute(_rows_statement(descriptions=True).where(*conditions)).mappings().all()
         base_frame = pd.DataFrame([dict(row) for row in base_rows])
         if not base_frame.empty:
             levels = base_frame.apply(
@@ -136,7 +138,7 @@ def _load_scope(session: Session, filters: AnalyticsFilters) -> tuple[pd.DataFra
         )
         or 0
     )
-    statement = _rows_statement().where(Job.id.in_(scope_ids))
+    statement = _rows_statement(descriptions=classify).where(Job.id.in_(scope_ids))
     if filters.start_date:
         statement = statement.where(
             Job.posted_at >= datetime.combine(filters.start_date, time.min, tzinfo=UTC)
@@ -157,6 +159,7 @@ def _load_scope(session: Session, filters: AnalyticsFilters) -> tuple[pd.DataFra
         )
     if not frame.empty:
         frame["posted_at"] = pd.to_datetime(frame["posted_at"], utc=True, errors="coerce")
+    if classify and not frame.empty:
         frame["experience_level"] = frame.apply(
             lambda row: classify_experience(
                 row["title"], row["description"], bool(row["description_is_snippet"])
@@ -206,10 +209,24 @@ def overview(session: Session, filters: AnalyticsFilters) -> AnalyticsOverview:
         or 0
     ) if ids else 0
     coverage = jobs_with_skill_data / total_jobs if total_jobs else None
-    # Posting dates describe the source snapshot, not collected observation history.
-    # Growth is unavailable until repeated comparable collection snapshots exist.
-    job_growth_percent = None
-    growth_status = "insufficient_historical_data"
+    # Compare only successfully read boards present at both snapshots. Posting dates
+    # and aggregates filtered by job attributes cannot be used to infer this change.
+    growth = {}
+    if filters == AnalyticsFilters():
+        latest = session.scalar(select(func.max(BoardObservation.day)))
+        if latest:
+            prior = latest - timedelta(days=7)
+            samples = {latest: {}, prior: {}}
+            for row in session.scalars(select(BoardObservation).where(BoardObservation.day.in_([prior, latest]))):
+                samples[row.day][row.board] = row.listings
+            matched = samples[latest].keys() & samples[prior].keys()
+            before = sum(samples[prior][b] for b in matched)
+            after = sum(samples[latest][b] for b in matched)
+            growth.update(growth_as_of=latest, growth_boards=len(matched))
+            if before:
+                growth.update(growth_previous=before, growth_current=after,
+                              job_growth_percent=round((after - before) * 100 / before, 2),
+                              growth_status="matched_boards_weekly")
 
     return AnalyticsOverview(
         metadata=_metadata(frame, filters, undated_count),
@@ -221,8 +238,7 @@ def overview(session: Session, filters: AnalyticsFilters) -> AnalyticsOverview:
         countries=sorted(frame["country_code"].dropna().unique()) if ids else [],
         jobs_with_skill_data=jobs_with_skill_data,
         skill_extraction_coverage=coverage,
-        job_growth_percent=round(job_growth_percent, 2) if job_growth_percent is not None else None,
-        growth_status=growth_status,
+        **growth,
     )
 
 
@@ -233,7 +249,7 @@ def distribution(
     dimension: Literal["role", "location", "company", "experience"],
     limit: int = 20,
 ) -> DistributionResponse:
-    frame, _, undated_count = _load_scope(session, filters)
+    frame, _, undated_count = _load_scope(session, filters, classify=dimension == "experience")
     ids = _scope_job_ids(frame)
     missing_count = 0
     result: list[DistributionItem]
@@ -604,7 +620,9 @@ def data_source_stats(session: Session) -> DataSourceStatsResponse:
         if last_sync.tzinfo is None:
             last_sync = last_sync.replace(tzinfo=UTC)
         refresh_status = "recent" if datetime.now(UTC) - last_sync <= timedelta(days=1) else "historical"
+    settings = get_settings()
     return DataSourceStatsResponse(
+        live_search="jsearch" if settings.jsearch_api_enabled and settings.jsearch_api_key and settings.jsearch_daily_budget else None,
         providers=providers,
         total_collected_jobs=total_collected,
         unique_jobs=unique_jobs,

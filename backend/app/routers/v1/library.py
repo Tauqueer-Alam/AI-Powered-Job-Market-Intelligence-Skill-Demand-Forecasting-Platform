@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -32,6 +32,7 @@ def library(
     location: str = Query("", max_length=240),
     country: str | None = Query(None, pattern="^[A-Za-z]{2}$"),
     paid_only: bool = False,
+    recently_seen: bool = False,
     exact_location: bool = False,
     skill: str = Query("", max_length=120),
     page: int = Query(1, ge=1, le=10000),
@@ -39,6 +40,8 @@ def library(
     session: Session = Depends(get_db),
 ) -> LibraryPage:
     query = select(Job).where(Job.source != "demo")
+    if recently_seen:
+        query = query.where(Job.last_seen_at >= datetime.now(UTC) - timedelta(hours=48))
     if start_date:
         query = query.where(Job.posted_at >= datetime.combine(start_date, time.min, tzinfo=UTC))
     if end_date:

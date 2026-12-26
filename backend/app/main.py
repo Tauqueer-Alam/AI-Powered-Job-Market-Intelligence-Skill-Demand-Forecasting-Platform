@@ -15,6 +15,7 @@ from app.routers.v1.jobs import router as jobs_router
 from app.routers.v1.library import router as library_router
 from app.routers.v1.analytics import router as analytics_router
 from app.routers.v1.forecasts import router as forecasts_router
+from app.routers.v1.feed import router as feed_router
 from app.routers.v1.skills import router as skills_router
 from app.routers.v1.assistant import router as assistant_router
 from app.worker.scheduler import start_job_scheduler
@@ -62,6 +63,7 @@ async def add_request_id(request: Request, call_next) -> Response:
 
 register_exception_handlers(app)
 app.include_router(health_router, prefix="/api")
+app.include_router(feed_router, prefix="/api/v1/feed")
 app.include_router(auth_router, prefix="/api/v1/auth")
 app.include_router(library_router, prefix="/api/v1/jobs")
 app.include_router(jobs_router, prefix="/api/v1/jobs")
