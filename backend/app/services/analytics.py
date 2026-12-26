@@ -24,6 +24,7 @@ from app.schemas.analytics import (
     SkillDemandResponse,
     TrendPoint,
     PeriodSummary,
+    SourceTrend,
     VerifiedSalarySummary,
     ProviderSourceStat,
     DataSourceStatsResponse,
@@ -90,6 +91,7 @@ def _base_filters(filters: AnalyticsFilters) -> list:
 def _rows_statement() -> Select:
     return select(
         Job.id.label("id"),
+        Job.source.label("source"),
         Job.title.label("title"),
         Job.location.label("location"),
         Job.country_code.label("country_code"),
@@ -148,7 +150,7 @@ def _load_scope(session: Session, filters: AnalyticsFilters) -> tuple[pd.DataFra
     if frame.empty:
         frame = pd.DataFrame(
             columns=[
-                "id", "title", "location", "company_id", "company_name", "salary_min",
+                "id", "source", "title", "location", "company_id", "company_name", "salary_min",
                 "salary_max", "salary_currency", "salary_period", "salary_is_predicted",
                 "posted_at", "description", "description_is_snippet",
             ]
@@ -414,39 +416,47 @@ def job_trends(
     filters: AnalyticsFilters,
     *,
     interval: Literal["daily", "weekly", "monthly"] = "monthly",
+    include_sources: bool = False,
 ) -> JobTrendResponse:
     frame, _, undated_count = _load_scope(session, filters)
-    dated = frame.loc[frame["posted_at"].notna(), ["posted_at"]].copy() if not frame.empty else pd.DataFrame(columns=["posted_at"])
-    breakdown = []
-    if dated.empty:
-        series: list[TrendPoint] = []
-    else:
-        if interval == "daily":
-            frequency = "D"
-        elif interval == "weekly":
-            frequency = "W-SUN"
-        else:
-            frequency = "M"
-        periods = dated["posted_at"].dt.tz_localize(None).dt.to_period(frequency).astype(str)
-        ids = frame.loc[dated.index, "id"]
-        period_for = dict(zip(ids, periods))
-        skills_by_period = {}
+    dated = frame.loc[frame["posted_at"].notna()].copy()
+    breakdown: list[PeriodSummary] = []
+    sources: list[SourceTrend] = []
+    if not dated.empty:
+        frequency = {"daily": "D", "weekly": "W-SUN", "monthly": "M"}[interval]
+        dated["period"] = dated["posted_at"].dt.tz_localize(None).dt.to_period(frequency).astype(str)
+        skills_by_job = {}
         for job_id, skill_id in session.execute(
-            select(JobSkill.job_id, JobSkill.skill_id).where(JobSkill.job_id.in_(ids.tolist()))
+            select(JobSkill.job_id, JobSkill.skill_id).where(JobSkill.job_id.in_(dated["id"].tolist()))
         ):
-            skills_by_period.setdefault(period_for[job_id], set()).add(skill_id)
-        for period, group in frame.loc[dated.index].groupby(periods):
-            breakdown.append(PeriodSummary(
-                period=period, count=len(group), companies=group["company_id"].nunique(),
-                locations=group["location"].nunique(), skills=len(skills_by_period.get(period, ())),
-            ))
-        series = [TrendPoint(period=row.period, count=row.count) for row in breakdown]
+            skills_by_job.setdefault(job_id, set()).add(skill_id)
+
+        def summarize(rows: pd.DataFrame) -> list[PeriodSummary]:
+            # Count distinct companies and skills across feeds, even when a job has several skills.
+            return [
+                PeriodSummary(
+                    period=period, count=len(group), companies=group["company_id"].nunique(),
+                    locations=group["location"].nunique(),
+                    skills=len({skill for job in group["id"] for skill in skills_by_job.get(job, ())}),
+                )
+                for period, group in rows.groupby("period")
+            ]
+
+        breakdown = summarize(dated)
+        if include_sources:
+            for source, jobs in dated.groupby("source"):
+                daily = jobs.groupby(jobs["posted_at"].dt.date).size()
+                sources.append(SourceTrend(
+                    source=source, dated_count=len(jobs), peak_date=daily.idxmax(),
+                    peak_count=int(daily.max()), breakdown=summarize(jobs),
+                ))
     return JobTrendResponse(
         metadata=_metadata(frame, filters, undated_count),
         interval=interval,
         undated_job_count=undated_count,
-        series=series,
+        series=[TrendPoint(period=row.period, count=row.count) for row in breakdown],
         breakdown=breakdown,
+        sources=sources,
     )
 
 

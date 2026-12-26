@@ -113,12 +113,21 @@ class PeriodSummary(TrendPoint):
     skills: int
 
 
+class SourceTrend(BaseModel):
+    source: str
+    dated_count: int
+    peak_date: date
+    peak_count: int
+    breakdown: list[PeriodSummary]
+
+
 class JobTrendResponse(BaseModel):
     metadata: AnalyticsMetadata
     interval: Literal["daily", "weekly", "monthly"]
     undated_job_count: int
     series: list[TrendPoint]
     breakdown: list[PeriodSummary] = []
+    sources: list[SourceTrend] = []
 
 
 class EmergingSkillItem(BaseModel):

@@ -132,9 +132,10 @@ def experience_distribution(
 def job_trends(
     filters: AnalyticsFilters = Filters,
     interval: Literal["daily", "weekly", "monthly"] = "monthly",
+    include_sources: bool = False,
     session: Session = Depends(get_db),
 ) -> JobTrendResponse:
-    return get_job_trends(session, filters, interval=interval)
+    return get_job_trends(session, filters, interval=interval, include_sources=include_sources)
 
 
 

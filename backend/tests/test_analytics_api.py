@@ -256,6 +256,35 @@ def test_salary_analysis_separates_currency_period_and_missing_values(analytics_
     assert "no currency conversion" in body["methodology"]
 
 
+@pytest.mark.parametrize("interval", ["daily", "weekly", "monthly"])
+def test_source_trends_preserve_shared_dates_and_distinct_totals(analytics_client, interval):
+    with app.state.analytics_test_sessionmaker() as db:
+        jobs = db.query(Job).filter(Job.source == "analytics-test").order_by(Job.source_job_id).all()
+        jobs[0].source = "greenhouse"
+        jobs[1].source = "youth4work"
+        jobs[1].posted_at = jobs[0].posted_at
+        jobs[2].source = "youth4work"
+        jobs[2].posted_at = jobs[0].posted_at
+        db.commit()
+
+    path = "/api/v1/analytics/trends"
+    params = {"interval": interval, "end_date": "2026-01-31"}
+    original = analytics_client.get(path, params=params).json()
+    result = analytics_client.get(path, params={**params, "include_sources": True}).json()
+    assert original["sources"] == []
+    assert result["breakdown"] == original["breakdown"]
+    period = result["breakdown"][0]
+    assert (period["count"], period["companies"], period["locations"], period["skills"]) == (3, 2, 2, 3)
+    a, b = result["sources"]
+    assert (a["source"], a["dated_count"], a["breakdown"][0]["skills"]) == ("greenhouse", 1, 2)
+    assert (b["source"], b["dated_count"], b["breakdown"][0]["skills"]) == ("youth4work", 2, 2)
+    assert b["peak_date"] == "2026-01-10" and b["peak_count"] == 2
+    assert a["breakdown"][0]["period"] == b["breakdown"][0]["period"] == period["period"]
+    assert result["undated_job_count"] == 1
+    empty = analytics_client.get(path, params={"include_sources": True, "role": "No matching title"}).json()
+    assert empty["sources"] == empty["breakdown"] == []
+
+
 def test_weekly_monthly_trends_and_emerging_skill_windows(analytics_client: TestClient) -> None:
     monthly = analytics_client.get(
         "/api/v1/analytics/trends",
