@@ -1,5 +1,9 @@
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
+from typing import Literal
+from fastapi import HTTPException
+from app.services.lifecycle import availability
+from app.services.retrieval import parse_search, require_skills, search_jobs
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
@@ -36,12 +40,30 @@ def library(
     paid_only: bool = False,
     recently_seen: bool = False,
     exact_location: bool = False,
-    skill: str = Query("", max_length=120),
+    skill: str = Query("", max_length=400),
+    job_type: Literal["internship", "full-time", "part-time"] | None = None,
+    work_mode: Literal["remote", "hybrid", "on-site"] | None = None,
+    status: Literal["active", "expired", "removed", "unverified"] | None = None,
+    salary_min: int | None = Query(None, ge=0, le=10**12),
+    salary_max: int | None = Query(None, ge=0, le=10**12),
+    semantic: bool = False,
     page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(12, ge=1, le=50),
     session: Session = Depends(get_db),
 ) -> LibraryPage:
-    filters = AnalyticsFilters(role=role, location=location, country=country, experience_level=experience_level)
+    if (start_date and end_date and end_date < start_date) or (
+            salary_min is not None and salary_max is not None and salary_min > salary_max):
+        raise HTTPException(422, detail="Check the minimum and maximum dates or salaries.")
+    term, names = q.strip(), [s.strip() for s in skill.split(",") if s.strip()]
+    if semantic and term:
+        term, city, level, skills = parse_search(term)
+        location = location or city
+        experience_level = experience_level or level
+        names.extend(skills)
+    if len(names) > 12:
+        raise HTTPException(422, detail="Choose up to 12 skills.")
+    filters = AnalyticsFilters(role=role, location=location, country=country, experience_level=experience_level,
+                               start_date=start_date, end_date=end_date)
     query = select(Job).where(Job.id.in_(matching_job_ids(session, filters, exact_location=exact_location)))
     if recently_seen:
         query = query.where(Job.last_seen_at >= datetime.now(UTC) - timedelta(hours=48))
@@ -49,19 +71,24 @@ def library(
         query = query.where(Job.posted_at >= datetime.combine(start_date, time.min, tzinfo=UTC))
     if end_date:
         query = query.where(Job.posted_at <= datetime.combine(end_date, time.max, tzinfo=UTC))
-    if q.strip():
-        term = q.strip()
-        query = query.where(or_(
-            Job.title.icontains(term, autoescape=True),
-            Job.company.has(Company.name.icontains(term, autoescape=True)),
-            Job.skills.any(JobSkill.skill.has(Skill.canonical_name.icontains(term, autoescape=True))),
-        ))
-    if paid_only:
+    if job_type:
+        query = query.where(func.lower(func.replace(func.replace(Job.employment_type, "-", ""), " ", ""))
+                            == job_type.replace("-", ""))
+    if work_mode:
+        query = query.where(Job.work_mode == work_mode)
+    if status:
+        query = query.where(availability() == status)
+    if salary_min is not None:
+        query = query.where(func.coalesce(Job.salary_max, Job.salary_min) >= salary_min)
+    if salary_max is not None:
+        query = query.where(func.coalesce(Job.salary_min, Job.salary_max) <= salary_max)
+    if paid_only or salary_min is not None or salary_max is not None:
         query = query.where(Job.salary_currency == "INR", Job.salary_period == "year",
                             Job.salary_is_predicted.is_(False),
                             or_(Job.salary_min.is_not(None), Job.salary_max.is_not(None)))
-    if skill.strip():
-        query = query.where(Job.skills.any(JobSkill.skill.has(Skill.canonical_name == skill.strip())))
+    query = require_skills(query, names)
+    if term:
+        query = search_jobs(session, query, term, semantic=semantic)
     total = session.scalar(select(func.count()).select_from(query.subquery()))
     rows = session.scalars(
         query.options(selectinload(Job.company))

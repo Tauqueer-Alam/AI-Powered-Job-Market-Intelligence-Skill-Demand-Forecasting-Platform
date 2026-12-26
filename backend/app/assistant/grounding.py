@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, func
 from app.models import User, Skill
 from app.nlp.taxonomy import resolve_skill
-from app.services.forecasting import get_stored_forecasts
+from app.services.forecasting import get_publishable_forecasts
 from app.services.analytics import AnalyticsFilters, distribution, salary_analysis, skill_demand
 from app.services.skill_analysis import build_skill_gap_report
 
@@ -127,7 +127,7 @@ def build_verified_evidence(session: Session, user: User | None, question: str):
             skill = session.scalar(select(Skill).where(func.lower(Skill.canonical_name).in_(names)))
             if skill:
                 frequency = "weekly" if "week" in question.lower() else "monthly"
-                _, observed, stored = get_stored_forecasts(
+                _, observed, stored = get_publishable_forecasts(
                     session, skill.id, frequency=frequency, location=place
                 )
                 add(f"forecasts/skills/{skill.id}", f"{skill.canonical_name} demand history", {

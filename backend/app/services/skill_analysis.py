@@ -161,7 +161,7 @@ def _normalize_skill_name(value: str) -> str:
 
 def build_skill_gap_report(
     session: Session,
-    user: User,
+    user: User | None,
     *,
     target_role: str,
     existing_skills: list[str] | None = None,
@@ -181,7 +181,7 @@ def build_skill_gap_report(
         or 0
     )
     if existing_skills is None:
-        user_skill_names = [link.skill.canonical_name for link in user.skills]
+        user_skill_names = [link.skill.canonical_name for link in user.skills] if user else []
     else:
         user_skill_names = existing_skills
     normalized_user_skills = sorted({_normalize_skill_name(value) for value in user_skill_names if value.strip()})

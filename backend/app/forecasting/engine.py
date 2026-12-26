@@ -13,6 +13,8 @@ Frequency = Literal["weekly", "monthly"]
 class DemandObservation:
     period: date
     count: int
+    listings: int = 0
+    coverage: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +36,8 @@ class ModelEvaluation:
 class ForecastPoint:
     period: date
     predicted_demand: int
+    lower_bound: int | None = None
+    upper_bound: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +62,9 @@ class ForecastResult:
     def to_metrics_json(self) -> dict[str, object]:
         return {
             "frequency": self.frequency,
+            "backtest": "expanding_window",
+            "interval": "80% empirical absolute error by horizon",
+            "history_version": 2,
             "status": self.status,
             "required_observations": self.required_observations,
             "observations": self.observations,
@@ -204,11 +211,15 @@ def _evaluate_forecaster(
     validation_start = train_size
     test_start = train_size + validation_size
     try:
-        validation_prediction = forecaster.predict(series[:train_size], validation_size, frequency, history_start)
-        validation_metrics = _metrics(series[validation_start:test_start], validation_prediction)
-        test_history = series[:test_start]
-        test_prediction = forecaster.predict(test_history, test_size, frequency, history_start)
-        test_metrics = _metrics(series[test_start:], test_prediction)
+        # Each fold sees only the past. The validation and test blocks never overlap.
+        def backtest(start, end):
+            estimates = []
+            for origin in range(start, end):
+                estimates.append(forecaster.predict(series[:origin], 1, frequency, history_start)[0])
+            return _metrics(series[start:end], np.array(estimates))
+
+        validation_metrics = backtest(validation_start, test_start)
+        test_metrics = backtest(test_start, test_start + test_size)
         return ModelEvaluation(forecaster.name, validation_metrics, test_metrics, True)
     except Exception as exc:
         return ModelEvaluation(
@@ -335,10 +346,22 @@ def forecast_from_history(
         observations[0].period,
     )
     forecast_periods = _future_periods(observations[-1].period, horizon, frequency)
-    forecast_points = tuple(
-        ForecastPoint(period=period, predicted_demand=max(0, int(round(float(value)))))
-        for period, value in zip(forecast_periods, forecast, strict=True)
-    )
+    # Match each lead time to observed rolling-origin errors. Do not invent a
+    # band at leads with fewer than five past outcomes.
+    errors = [[] for _ in range(horizon)]
+    for origin in range(train_size, len(series)):
+        actual = series[origin:origin + horizon]
+        fitted = selected_forecaster.predict(series[:origin], len(actual), frequency, observations[0].period)
+        for lead, error in enumerate(np.abs(fitted - actual)):
+            errors[lead].append(float(error))
+    points = []
+    for period, value, history in zip(forecast_periods, forecast, errors, strict=True):
+        estimate = max(0, int(round(float(value))))
+        width = math.ceil(float(np.quantile(history, 0.8, method="higher"))) if len(history) >= 5 else None
+        points.append(ForecastPoint(period, estimate,
+                                    max(0, estimate - width) if width is not None else None,
+                                    estimate + width if width is not None else None))
+    forecast_points = tuple(points)
     limitation = (
         "Model output is an estimate based only on observed, non-demo job-skill records. "
         "It is not a guaranteed future outcome. The ML model is selected only when both MAE and RMSE beat the baseline on validation and held-out test periods."

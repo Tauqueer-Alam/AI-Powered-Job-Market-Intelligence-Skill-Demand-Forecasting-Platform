@@ -122,6 +122,8 @@ class JobRead(ORMResponse):
     posted_at: datetime | None
     first_seen_at: datetime | None = None
     last_seen_at: datetime | None = None
+    availability: str | None = None
+    work_mode: str | None = None
     demo_data: bool = False
 
 

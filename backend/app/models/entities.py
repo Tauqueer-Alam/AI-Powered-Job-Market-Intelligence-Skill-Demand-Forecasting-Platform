@@ -3,6 +3,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    LargeBinary,
     Boolean,
     CheckConstraint,
     Date,
@@ -42,6 +43,25 @@ class BoardObservation(Base):
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     board: Mapped[str] = mapped_column(String(80), primary_key=True)
     listings: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class FeedCheck(Base):
+    __tablename__ = "feed_checks"
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    source: Mapped[str] = mapped_column(String(80), primary_key=True)
+    board: Mapped[str] = mapped_column(String(80), primary_key=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(24))
+    listings: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str | None] = mapped_column(String(100))
+
+
+class JobEmbedding(Base):
+    __tablename__ = "job_embeddings"
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    model: Mapped[str] = mapped_column(String(80))
+    vector: Mapped[bytes] = mapped_column(LargeBinary)
+    indexed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class DailyUsage(Base):
@@ -136,6 +156,9 @@ class Job(TimestampMixin, Base):
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    missing_since: Mapped[date | None] = mapped_column(Date)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    work_mode: Mapped[str | None] = mapped_column(String(20))
     source_metadata: Mapped[dict | None] = mapped_column(JSON_DOCUMENT)
     company: Mapped[Company | None] = relationship(back_populates="jobs")
     skills: Mapped[list["JobSkill"]] = relationship(back_populates="job", cascade="all, delete-orphan")

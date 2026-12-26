@@ -66,6 +66,8 @@ def test_forecast_is_separate_from_observed_history_and_not_guaranteed() -> None
     assert result.training_observations == 72
     assert result.training_through == observations[-1].period
     assert len(result.forecasts) == 4
+    assert all(0 <= p.lower_bound <= p.predicted_demand <= p.upper_bound for p in result.forecasts)
+    assert result.to_metrics_json()["backtest"] == "expanding_window"
     assert result.forecasts[0].period > observations[-1].period
     assert all(point.predicted_demand >= 0 for point in result.forecasts)
     assert "not a guaranteed" in result.limitation

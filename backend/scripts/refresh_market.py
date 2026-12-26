@@ -1,5 +1,7 @@
 """Refresh only the public India feeds. Preview unless explicitly run with --publish."""
 import time
+import base64
+from pathlib import Path
 import argparse
 from collections import Counter
 from datetime import UTC, datetime
@@ -7,45 +9,60 @@ import os
 
 import httpx
 from app.models import Job
-from app.providers import greenhouse, youth4work
+from app.providers import greenhouse, youth4work, employers
 from app.services.skills import extract_job_evidence
-from app.services.refresh import FeedItem, FeedBatch
+from app.services.refresh import FeedItem, FeedBatch, Check
 from scripts.collect_india import BOARDS
 
 
+EXTRA_BOARDS = "inmobi samsara appian qualtrics celonis sumologic turing point72 gleanwork yext figma".split()
+
+
 def fetch():
-    jobs, boards = {}, {}
-    rejected = Counter()
+    jobs, boards, checks = {}, {}, []
     now = datetime.now(UTC)
-    for board in BOARDS:
-        try:
-            rows = greenhouse.fetch_board(board)
-        except (httpx.HTTPError, KeyError, ValueError) as exc:
-            print("Skipped board", board, type(exc).__name__)
-            continue
-        found = {}
-        for row in rows:
+    providers = {"greenhouse": [*BOARDS, *EXTRA_BOARDS], **employers.BOARDS, "youth4work": ["latest"]}
+    for source, names in providers.items():
+        for board in names:
+            found, rejected = {}, 0
+            reason = None
             try:
-                job = greenhouse.normalize(board, row)
-                if job and job.posted_at <= now:
-                    found[job.source_job_id] = job
-            except (KeyError, TypeError, ValueError, AttributeError):
-                rejected[board] += 1
-        if not rejected[board]:
-            boards[board] = len(found)
-        jobs.update({("greenhouse", key): item for key, item in found.items()})
-    try:
-        for row in youth4work.fetch_pages(12):
-            try:
-                job = youth4work.normalize(row)
-                if job.posted_at <= now:
-                    jobs[job.source, job.source_job_id] = job
-            except (KeyError, TypeError, ValueError, AttributeError):
-                rejected["youth4work"] += 1
-    except (httpx.HTTPError, ValueError) as exc:
-        print("Youth4work pagination interrupted", type(exc).__name__)
-    print("Rejected invalid records", sum(rejected.values()))
-    return list(jobs.values()), boards
+                if source == "greenhouse":
+                    rows = greenhouse.fetch_board(board)
+                elif source == "youth4work":
+                    rows = youth4work.fetch_pages(12)
+                else:
+                    rows = employers.fetch(source, board)
+                for row in rows:
+                    try:
+                        if source == "greenhouse":
+                            job = greenhouse.normalize(board, row)
+                        elif source == "youth4work":
+                            job = youth4work.normalize(row)
+                        else:
+                            job = employers.normalize(source, board, row)
+                        if job:
+                            if not job.posted_at or job.posted_at > now:
+                                rejected += 1
+                            else:
+                                found[job.source_job_id] = job
+                    except (TypeError, KeyError, ValueError, AttributeError, OverflowError):
+                        rejected += 1
+                if rejected:
+                    reason = f"{rejected} invalid or future-dated records"
+                elif source == "youth4work" and not found:
+                    reason = "Empty sample"
+            except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+                reason = type(exc).__name__
+            status = ("partial" if found else "failed") if reason else (
+                "sample" if source == "youth4work" else "complete")
+            if source == "greenhouse" and status == "complete":
+                boards[board] = len(found)
+            checks.append(Check(source=source, board=board, status=status, listings=len(found), reason=reason))
+            if reason:
+                print("Feed check", source, board, status, reason)
+            jobs.update({(source, key): item for key, item in found.items()})
+    return list(jobs.values()), boards, checks
 
 
 def prepare(item):
@@ -54,7 +71,22 @@ def prepare(item):
     return FeedItem(job=item, skills={m.canonical_name: m.confidence for m in extract_job_evidence(row)})
 
 
-def publish(items, observations):
+def embed(items):
+    from app.assistant.minilm import MiniLMEncoder, download_model
+
+    directory = Path(os.environ.get("MINILM_DIRECTORY", ".cache/collector-minilm"))
+    if "MINILM_DIRECTORY" not in os.environ:
+        download_model(directory)
+    encoder = MiniLMEncoder(directory)
+    for i in range(0, len(items), 32):
+        batch = items[i:i + 32]
+        texts = [f"{r.job.title} {r.job.location}. {', '.join(r.skills)}. {(r.job.description or '')[:2000]}"
+                 for r in batch]
+        for row, vector in zip(batch, encoder.encode(texts), strict=True):
+            row.embedding = base64.b64encode(vector.astype("<f4").tobytes()).decode("ascii")
+
+
+def publish(items, observations, checks, started_at):
     from itertools import batched
 
     host = "https://talenttrend-api-tauqueer.onrender.com"
@@ -69,8 +101,10 @@ def publish(items, observations):
                     raise
                 time.sleep(15)
         token = None
-        for chunk in batched(items, 75):
-            batch = FeedBatch(items=list(chunk))
+        # Finalize checks only after all batches have been acknowledged.
+        batches = [FeedBatch(items=list(chunk)) for chunk in batched(items, 60)]
+        batches.append(FeedBatch(items=[], boards=observations, checks=checks, started_at=started_at))
+        for batch in batches:
             if not token or time.monotonic() >= renew_at:
                 response = client.get(
                     os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=talenttrend-feed",
@@ -80,8 +114,6 @@ def publish(items, observations):
                 token = response.json()["value"]
                 renew_at = time.monotonic() + 120
             send_batch(client, host, batch, token)
-        # Publish observations only once all job batches were acknowledged.
-        send_batch(client, host, FeedBatch(items=[], boards=observations), token)
 
 
 def send_batch(client, host, batch, token):
@@ -104,13 +136,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--publish", action="store_true")
     args = parser.parse_args()
-    jobs, observations = fetch()
+    started_at = datetime.now(UTC)
+    jobs, observations, checks = fetch()
     totals = Counter(item.source for item in jobs)
     print("Checked", dict(totals), "complete boards", len(observations), flush=True)
-    if not jobs:
-        raise SystemExit("No listings received. No changes made.")
     items = [prepare(job) for job in jobs]
     if args.publish:
-        publish(items, observations)
-    if not totals["greenhouse"] or not totals["youth4work"]:
+        if items:
+            embed(items)
+        publish(items, observations, checks, started_at)
+    if not all(totals[src] for src in ("greenhouse", "youth4work", "ashby", "lever")):
         raise SystemExit("A feed returned no valid records. Check the source.")
+    if any(c.reason for c in checks):
+        print("::warning::Some boards could not be checked completely. See feed checks above.")

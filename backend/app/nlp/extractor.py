@@ -6,7 +6,7 @@ import unicodedata
 
 from app.nlp.taxonomy import SKILL_TAXONOMY, SkillDefinition, taxonomy_aliases
 
-EXTRACTOR_VERSION = "spacy-phrase-rules-v1"
+EXTRACTOR_VERSION = "spacy-phrase-rules-v2"
 EXTRACTION_METHOD = "spacy_phrase_matcher"
 
 

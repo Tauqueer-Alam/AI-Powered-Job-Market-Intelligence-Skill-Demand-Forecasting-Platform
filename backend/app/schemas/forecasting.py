@@ -97,11 +97,16 @@ class ModelScore(BaseModel):
 class HistoricalDemandPoint(BaseModel):
     period: date
     observed_job_count: int
+    total_postings: int
+    share_percent: float
+    comparable: bool
 
 
 class PredictedDemandPoint(BaseModel):
     period: date
     predicted_job_count: int
+    lower_bound: int | None = None
+    upper_bound: int | None = None
 
 
 class ForecastTrainingResponse(BaseModel):
@@ -129,6 +134,7 @@ class ForecastTrainingResponse(BaseModel):
 
 
 class StoredForecastResponse(BaseModel):
+    eligible_periods: int
     observations: int
     skill_id: UUID
     skill: str

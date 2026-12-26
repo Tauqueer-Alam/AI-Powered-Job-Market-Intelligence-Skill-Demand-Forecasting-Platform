@@ -288,4 +288,4 @@ def test_job_skills_endpoint_lazily_extracts_stored_description(jobs_client: Tes
         "Backend Development",
         "Databases",
     }
-    assert all(skill["extractor_version"] == "spacy-phrase-rules-v1" for skill in response.json())
+    assert all(skill["extractor_version"] == "spacy-phrase-rules-v2" for skill in response.json())

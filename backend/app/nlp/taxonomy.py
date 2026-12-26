@@ -107,6 +107,15 @@ SKILL_TAXONOMY: tuple[SkillDefinition, ...] = (
     SkillDefinition("Data Analysis", "Data Analytics", ("Data Analytics",)),
     SkillDefinition("Data Visualization", "Data Analytics", ("Data Visualisation",)),
     SkillDefinition("Apache Spark", "Data Analytics", ("Spark",)),
+    SkillDefinition("Cybersecurity", "Cybersecurity", ("Cyber Security", "Information Security")),
+    SkillDefinition("Penetration Testing", "Cybersecurity", ("Pen Testing", "Pentesting")),
+    SkillDefinition("Application Security", "Cybersecurity", ("AppSec",)),
+    SkillDefinition("Network Security", "Cybersecurity"),
+    SkillDefinition("Security Operations", "Cybersecurity", ("Security Operations Center",)),
+    SkillDefinition("Identity and Access Management", "Cybersecurity", ("IAM",)),
+    SkillDefinition("SIEM", "Cybersecurity"),
+    SkillDefinition("MLOps", "AI and Machine Learning", ("ML Ops",)),
+    SkillDefinition("LLM Fine-tuning", "Generative AI", ("LLM Fine Tuning", "Fine-tuning LLMs")),
     SkillDefinition("Communication", "Soft Skills", ("Communication Skills", "Communicates clearly", "Communicate clearly")),
     SkillDefinition("Leadership", "Soft Skills", ("Leadership skills",)),
     SkillDefinition("Collaboration", "Soft Skills", ("Collaborate", "Collaborates", "Collaborative", "Teamwork", "Team player")),
@@ -124,6 +133,7 @@ CATEGORY_NAMES = (
     "Databases",
     "Cloud and DevOps",
     "Data Analytics",
+    "Cybersecurity",
     "Soft Skills",
 )
 

@@ -22,6 +22,7 @@ from app.services.analytics import (
     job_trends as get_job_trends,
     overview,
     salary_analysis,
+    salary_comparison,
     skill_demand,
     data_source_stats,
 )
@@ -121,6 +122,15 @@ def salary_distribution(
     return salary_analysis(session, filters)
 
 
+@router.get("/salaries/compare")
+def compare_reported_salaries(
+    dimension: Literal["role", "experience", "location", "skill", "company"] = "role",
+    filters: AnalyticsFilters = Filters,
+    session: Session = Depends(get_db),
+):
+    return salary_comparison(session, filters, dimension)
+
+
 @router.get("/experience", response_model=DistributionResponse)
 def experience_distribution(
     filters: AnalyticsFilters = Filters,
@@ -151,7 +161,9 @@ def emerging_skill_analysis(
     limit: int = Query(default=20, ge=1, le=100),
     session: Session = Depends(get_db),
 ) -> EmergingSkillsResponse:
-    effective_end = filters.end_date or datetime.now(UTC).date()
+    from datetime import timedelta
+    yesterday = datetime.now(UTC).date() - timedelta(days=1)
+    effective_end = min(filters.end_date or yesterday, yesterday)
     if not filters.start_date and effective_end.toordinal() < 60:
         raise HTTPException(status_code=422, detail="The end date must allow two full comparison windows")
     if filters.start_date and (effective_end - filters.start_date).days < 1:

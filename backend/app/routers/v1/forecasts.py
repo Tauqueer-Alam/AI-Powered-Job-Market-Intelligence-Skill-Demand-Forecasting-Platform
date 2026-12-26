@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.database.session import get_db
-from app.forecasting.engine import history_is_contiguous
+from app.services.forecasting import training_window
 from app.models import User
 from app.routers.deps import get_current_user
 from app.schemas.forecasting import (
@@ -19,11 +19,19 @@ from app.schemas.forecasting import (
 )
 from app.services.forecasting import (
     evaluate_skill_forecast,
-    get_stored_forecasts,
+    get_publishable_forecasts,
     persist_forecasts,
 )
 
 router = APIRouter(tags=["forecasting"])
+
+
+def _point(item):
+    return HistoricalDemandPoint(
+        period=item.period, observed_job_count=item.count, total_postings=item.listings,
+        share_percent=round(100 * item.count / item.listings, 2),
+        comparable=bool(item.coverage and item.listings >= 20),
+    )
 
 
 def _score(evaluation) -> ModelScore | None:
@@ -75,7 +83,7 @@ def train_skill_forecast(
         status=result.status,
         frequency=result.frequency,
         horizon=horizon,
-        observations=result.observations,
+        observations=len(observations),
         required_observations=result.required_observations,
         observed_start=result.observed_start,
         observed_end=result.observed_end,
@@ -94,9 +102,10 @@ def train_skill_forecast(
             else None
         ),
         model_improved_over_baseline=result.model_improved_over_baseline,
-        historical=[HistoricalDemandPoint(period=item.period, observed_job_count=item.count) for item in observations],
+        historical=[_point(item) for item in observations],
         forecast=[
-            PredictedDemandPoint(period=item.period, predicted_job_count=item.predicted_demand)
+            PredictedDemandPoint(period=item.period, predicted_job_count=item.predicted_demand,
+                                 lower_bound=item.lower_bound, upper_bound=item.upper_bound)
             for item in result.forecasts
         ],
         guaranteed_outcome=False,
@@ -112,7 +121,7 @@ def read_skill_forecast(
     location: str | None = Query(default=None, max_length=80),
     session: Session = Depends(get_db),
 ) -> StoredForecastResponse:
-    skill, observations, forecasts = get_stored_forecasts(
+    skill, observations, forecasts = get_publishable_forecasts(
         session,
         skill_id,
         frequency=frequency,
@@ -121,6 +130,7 @@ def read_skill_forecast(
     )
     settings = get_settings()
     required = _required_observations(settings, frequency)
+    window = training_window(observations, frequency)
     if forecasts:
         latest = forecasts[-1]
         status = (latest.validation_metrics or {}).get("status", "forecasted")
@@ -144,22 +154,23 @@ def read_skill_forecast(
         validation_metrics = None
         generated_at = None
         status = "insufficient_history" if (
-            len(observations) < required or not history_is_contiguous(observations, frequency)
+            len(window) < required or sum(p.count for p in window) < 10
         ) else "not_trained"
         limitation = (
-            "More consecutive observations are needed before training. Missing periods stay blank."
+            "Training needs consecutive closed periods, the same boards checked daily, at least 20 postings per period and 10 skill mentions across the series."
             if status == "insufficient_history" else
             "The series meets the history requirement. An administrator can train a forecast."
         )
 
     return StoredForecastResponse(
-        observations=len(observations),
+        observations=len(observations), eligible_periods=len(window),
         skill_id=skill.id,
         skill=skill.canonical_name,
         frequency=frequency,
-        historical=[HistoricalDemandPoint(period=item.period, observed_job_count=item.count) for item in observations],
+        historical=[_point(item) for item in observations],
         forecast=[
-            PredictedDemandPoint(period=row.target_period, predicted_job_count=row.predicted_demand)
+            PredictedDemandPoint(period=row.target_period, predicted_job_count=row.predicted_demand,
+                                 lower_bound=row.lower_bound, upper_bound=row.upper_bound)
             for row in forecasts
         ],
         selected_model=model_name,

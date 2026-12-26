@@ -2,7 +2,8 @@ from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import and_, select
+from app.services.evidence import UNDATED_SOURCES, panel_days, coverage
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -34,31 +35,45 @@ def build_historical_demand(
     role: str | None = None,
     location: str | None = None,
 ) -> list[DemandObservation]:
-    conditions = [
-        JobSkill.skill_id == skill_id,
-        Job.id == JobSkill.job_id,
-        Job.source != "demo",
-        Job.posted_at.is_not(None),
-    ]
+    conditions = [Job.source != "demo", Job.source.not_in(UNDATED_SOURCES),
+                  Job.posted_at.is_not(None), Job.posted_at <= datetime.now(UTC)]
     if role:
         conditions.append(Job.title.icontains(role.strip(), autoescape=True))
     if location:
         conditions.extend(market_conditions(location))
-    posted_dates = session.scalars(
-        select(Job.posted_at)
-        .where(*conditions)
-        .order_by(Job.posted_at)
+    rows = session.execute(
+        select(Job.posted_at, JobSkill.job_id).select_from(Job)
+        .outerjoin(JobSkill, and_(JobSkill.job_id == Job.id, JobSkill.skill_id == skill_id))
+        .where(*conditions).order_by(Job.posted_at)
     ).all()
-    if not posted_dates:
+    if not rows:
         return []
-
-    dates = pd.Series(pd.to_datetime(posted_dates, utc=True)).dt.tz_localize(None)
-    period_frequency = "M" if frequency == "monthly" else "W-SUN"
-    counts = dates.dt.to_period(period_frequency).value_counts().sort_index()
+    freq = "M" if frequency == "monthly" else "W-SUN"
+    dates = pd.to_datetime([p for p, _ in rows], utc=True).tz_localize(None).to_period(freq)
+    counts = pd.Series([int(j is not None) for _, j in rows], index=dates).groupby(level=0).agg(["sum", "size"])
+    panels = panel_days(session, dates[0].start_time.date(), dates[-1].end_time.date())
     return [
-        DemandObservation(period=period.start_time.date(), count=int(count))
-        for period, count in counts.items()
+        DemandObservation(period.start_time.date(), int(row["sum"]), int(row["size"]),
+                          coverage(panels, period.start_time.date(), period.end_time.date()))
+        for period, row in counts.iterrows()
     ]
+
+
+def training_window(observations, frequency):
+    """Use the latest uninterrupted closed periods with comparable daily coverage."""
+    freq = "M" if frequency == "monthly" else "W-SUN"
+    expected = pd.Period(datetime.now(UTC).date(), freq=freq) - 1
+    result = []
+    for point in reversed(observations):
+        period = pd.Period(point.period, freq=freq)
+        if period > expected:
+            continue
+        if (period != expected or point.listings < 20 or not point.coverage
+                or (result and point.coverage != result[-1].coverage)):
+            break
+        result.append(point)
+        expected -= 1
+    return list(reversed(result))
 
 
 def evaluate_skill_forecast(
@@ -91,8 +106,9 @@ def evaluate_skill_forecast(
         role=role,
         location=location,
     )
+    window = training_window(observations, frequency)
     result = forecast_from_history(
-        observations,
+        window if sum(p.count for p in window) >= 10 else [],
         frequency=frequency,
         horizon=horizon,
         minimum_observations=minimum,
@@ -134,8 +150,8 @@ def persist_forecasts(
             model_name=result.selected_model or "last_value_baseline",
             model_version=result.selected_model_version or "1",
             predicted_demand=point.predicted_demand,
-            lower_bound=None,
-            upper_bound=None,
+            lower_bound=point.lower_bound,
+            upper_bound=point.upper_bound,
             training_observations=result.training_observations,
             training_through=result.training_through,
             validation_metrics=metrics,
@@ -148,8 +164,8 @@ def persist_forecasts(
             set_={
                 "model_name": statement.excluded.model_name,
                 "predicted_demand": statement.excluded.predicted_demand,
-                "lower_bound": None,
-                "upper_bound": None,
+                "lower_bound": statement.excluded.lower_bound,
+                "upper_bound": statement.excluded.upper_bound,
                 "training_observations": statement.excluded.training_observations,
                 "training_through": statement.excluded.training_through,
                 "validation_metrics": statement.excluded.validation_metrics,
@@ -206,3 +222,19 @@ def get_stored_forecasts(
         latest_by_period.setdefault(row.target_period, row)
     forecasts = sorted(latest_by_period.values(), key=lambda row: row.target_period)
     return skill, observations, forecasts
+
+
+def get_publishable_forecasts(session, skill_id, *, frequency, role=None, location=None):
+    skill, history, rows = get_stored_forecasts(
+        session, skill_id, frequency=frequency, role=role, location=location
+    )
+    if rows:
+        window = training_window(history, frequency)
+        config = get_settings()
+        required = (config.forecast_min_monthly_observations if frequency == "monthly"
+                    else config.forecast_min_weekly_observations)
+        if (len(window) < required or sum(p.count for p in window) < 10
+                or rows[0].training_through != window[-1].period
+                or (rows[0].validation_metrics or {}).get("history_version") != 2):
+            rows = []
+    return skill, history, rows

@@ -401,9 +401,15 @@ def test_shorter_forecast_does_not_inherit_prior_run(workspace):
         persist_forecasts(s, skill, batch)
         persist_forecasts(s, skill, replace(batch,selected_model_version="new",
                           forecasts=(ForecastPoint(date(2026,7,1),42),)))
+        from app.services.forecasting import get_stored_forecasts
+        _, _, stored = get_stored_forecasts(s, skill.id, frequency="monthly")
+        assert [(r.model_version, r.target_period, r.predicted_demand) for r in stored] == [
+            ("new", date(2026, 7, 1), 42)
+        ]
+        # The database still contains the correct run, but its training history is unavailable.
         result = client.get(f"/api/v1/forecasts/skills/{skill.id}").json()
-        assert result["model_version"] == "new"
-        assert result["forecast"] == [{"period":"2026-07-01","predicted_job_count":42}]
+        assert result["status"] == "insufficient_history"
+        assert result["forecast"] == []
 
 
 def test_http_logs_omit_provider_credentials(caplog):
@@ -452,3 +458,79 @@ def test_rag_when_model_missing_uses_cited_keyword_matches(tmp_path, monkeypatch
     assert rag.retrieval_mode == "keyword"
     assert rag.retrieve("interview")[0].source_id == "sample"
     assert rag.retrieve("unrelated") == []
+
+
+def test_evidence_import_drilldown_and_safety(workspace, monkeypatch):
+    from sqlalchemy import select
+    import base64
+    import numpy as np
+    from datetime import UTC, datetime, timedelta
+    from app.services.refresh import FeedBatch, store_refresh
+    from app.models import Job
+    from app.services.retrieval import closest
+
+    client, db = workspace
+    day = datetime.now(UTC) - timedelta(days=4)
+    vec = np.zeros(384, dtype="<f4")
+    vec[1] = 1
+    item = {"job": {"source": "greenhouse", "source_job_id": "one:456", "country_code": "IN",
+                    "title": "Junior Python developer", "company_name": "An employer",
+                    "metadata": {"board": "one", "workplace": "hybrid"}, "location": "Gurugram",
+                    "posted_at": day, "description": "Use Python and SQL", "employment_type": "FullTime",
+                    "salary_min": 400000, "salary_max": 600000, "salary_currency": "INR", "salary_period": "year",
+                    "salary_is_predicted": False, "source_url": "https://example.com/jobs/456"},
+            "skills": {"Python": 0.92, "SQL": 1}, "embedding": base64.b64encode(vec.tobytes()).decode()}
+    with db.begin() as session:
+        assert store_refresh(session, FeedBatch(items=[item]), day) == 1
+        copy = dict(item, job=dict(item["job"], source="lever", source_job_id="two:1"))
+        assert store_refresh(session, FeedBatch(items=[copy]), day) == 0
+    monkeypatch.setattr(Guide, "_encode", lambda self, texts: [vec], raising=False)
+    with db() as session:
+        assert closest(session, Guide(), "developer", set(session.scalars(select(Job.id)))) == [session.scalar(select(Job.id))]
+    path = "/api/v1/jobs/library"
+    params = dict(q="Entry-level Python developer jobs in Gurgaon.", skill="SQL",
+                  salary_min=500000, work_mode="hybrid", job_type="full-time", semantic=True)
+    result = client.get(path, params=params).json()
+    assert result["total_results"] == 1
+    assert client.get(path, params=dict(params, salary_min=610000)).json()["total_results"] == 0
+    assert client.get(path, params=dict(params, skill="Java")).json()["total_results"] == 0
+    for dimension in ["role", "company", "location", "experience", "skill"]:
+        pay = client.get("/api/v1/analytics/salaries/compare", params=dict(dimension=dimension)).json()
+        assert pay[0]["median"] == 500000
+    for offset, state, expected in [(1, "complete", "unverified"), (2, "failed", "unverified"), (3, "complete", "removed")]:
+        now = day + timedelta(days=offset)
+        with db.begin() as session:
+            batch = FeedBatch(items=[], started_at=datetime.now(UTC), checks=[
+                dict(source="greenhouse", board="one", status=state, listings=0)])
+            store_refresh(session, batch.model_copy(update={"started_at": now}), now)
+        assert client.get(path).json()["jobs"][0]["availability"] == expected
+    with db.begin() as session:
+        assert store_refresh(session, FeedBatch(items=[item]), datetime.now(UTC)) == 0
+    assert client.get(path).json()["jobs"][0]["availability"] == "active"
+    assert client.get("/api/v1/analytics/data-sources").json()["indexed_jobs"] == 1
+    answer = client.post("/api/v1/assistant/public/messages", json={"content": "Python jobs in Gurgaon"}).json()
+    assert any(c["source_type"] == "job_listing" for c in answer["citations"])
+    preview = client.post("/api/v1/skills/gap/preview", json={"target_role": "developer", "existing_skills": ["Python"]})
+    assert preview.json()["matched_skills"] == ["Python"]
+
+
+def test_archive_dates_stay_out_of_trends_and_skill_shares(workspace):
+    from sqlalchemy import select
+    from datetime import datetime, UTC
+    from app.models import Job
+    from app.services.refresh import FeedBatch, store_refresh
+    client, db = workspace
+    items = [dict(job=dict(source=source, title=f"Role {i}", source_job_id=str(i), country_code="IN",
+                           posted_at="2026-01-05T01:00:00Z", source_url=f"https://example.org/jobs/{i}"),
+                  skills={"Python": 1} if i != 1 else {})
+             for i, source in enumerate(["greenhouse", "ashby", "youth4work", "lever"])]
+    with db.begin() as session:
+        store_refresh(session, FeedBatch(items=items), datetime.now(UTC))
+        skill = session.scalar(select(Skill.id))
+        assert len(session.scalars(select(Job)).all()) == 4
+    trends = client.get("/api/v1/analytics/trends").json()
+    assert trends["excluded_dates"] == 2 and trends["series"][0]["count"] == 2
+    for freq in ("monthly", "weekly"):
+        forecast = client.get(f"/api/v1/forecasts/skills/{skill}?frequency={freq}").json()
+        assert forecast["historical"][0]["share_percent"] == 50 and forecast["eligible_periods"] == 0
+        assert not forecast["forecast"]

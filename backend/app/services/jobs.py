@@ -62,6 +62,7 @@ def get_job_provider(settings: Settings | None = None) -> JobProvider:
 
 
 def _orm_to_read(job: Job) -> JobRead:
+    from app.services.lifecycle import status
     metadata = job.source_metadata or {}
     return JobRead(
         id=job.id,
@@ -84,6 +85,7 @@ def _orm_to_read(job: Job) -> JobRead:
         posted_at=job.posted_at,
         first_seen_at=job.first_seen_at,
         last_seen_at=job.last_seen_at,
+        availability=status(job), work_mode=job.work_mode,
         demo_data=job.source == "demo" or bool(metadata.get("demo")),
     )
 

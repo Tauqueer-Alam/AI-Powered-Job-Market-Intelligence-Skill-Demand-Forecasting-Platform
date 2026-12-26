@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session, aliased
 from app.services.markets import market_conditions
 from app.nlp.taxonomy import CATEGORY_NAMES
 from app.core.config import get_settings
-from app.models.entities import BoardObservation
+from app.models.entities import BoardObservation, JobEmbedding, FeedCheck
+from app.services.evidence import UNDATED_SOURCES, panel_days, coverage
+from app.services.lifecycle import availability
 from app.models import Company, Job, JobSkill, Skill
 from app.schemas.analytics import (
     AnalyticsMetadata,
@@ -41,7 +43,7 @@ _LEVEL_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("lead", (r"\blead\b", r"\bprincipal\b", r"\bstaff\b")),
     ("senior", (r"\bsenior\b", r"\bsr\.?\b")),
     ("mid", (r"\bmid[- ]level\b", r"\bintermediate\b")),
-    ("entry", (r"\bjunior\b", r"\bjr\.?\b", r"\bentry[- ]level\b", r"\bgraduate\b", r"\bintern(ship)?\b")),
+    ("entry", (r"\bfresher[s]?\b", r"\bjunior\b", r"\bjr\.?\b", r"\bentry[- ]level\b", r"\bgraduate\b", r"\bintern(ship)?\b")),
 )
 _LEVEL_LABELS = {
     "entry": "Entry-level / Junior",
@@ -75,6 +77,9 @@ class AnalyticsFilters:
 
 def classify_experience(title: str | None, description: str | None, is_snippet: bool) -> str:
     text = (title or "")
+    for level, patterns in _LEVEL_PATTERNS:
+        if any(re.search(pattern, text.casefold()) for pattern in patterns):
+            return level
     if description and not is_snippet:
         text += " " + description
     normalized = text.casefold()
@@ -87,6 +92,8 @@ def classify_experience(title: str | None, description: str | None, is_snippet: 
 def _base_filters(filters: AnalyticsFilters, *, exact_location: bool = False) -> list:
     conditions = [Job.source != "demo"]
     conditions.extend(market_conditions(filters.location, filters.country, exact=exact_location))
+    if filters.start_date or filters.end_date:
+        conditions.append(Job.source.not_in(UNDATED_SOURCES))
     if filters.role:
         conditions.append(Job.title.icontains(filters.role.strip(), autoescape=True))
     return conditions
@@ -346,6 +353,8 @@ def skill_demand(
     conditions = [JobSkill.job_id.in_(ids)]
     if category == "Technical Skills":
         conditions.append(Skill.category.in_(TECHNICAL_CATEGORIES))
+    elif category == "Web Development":
+        conditions.append(Skill.category.in_(("Frontend Development", "Backend Development")))
     elif category:
         conditions.append(Skill.category == category)
     rows = session.execute(
@@ -434,6 +443,7 @@ def salary_analysis(session: Session, filters: AnalyticsFilters) -> SalaryAnalys
         if valid_values:
             verified_summary = VerifiedSalarySummary(
                 valid_salary_records=len(valid_values),
+                median_salary=float(np.median(valid_values)),
                 average_salary=sum(valid_values) / len(valid_values),
                 minimum_salary=min(valid_values),
                 maximum_salary=max(valid_values),
@@ -461,6 +471,8 @@ def job_trends(
     include_sources: bool = False,
 ) -> JobTrendResponse:
     frame, _, undated_count = _load_scope(session, filters)
+    excluded = frame["source"].isin(UNDATED_SOURCES)
+    frame = frame.loc[~excluded]
     dated = frame.loc[frame["posted_at"].notna()].copy()
     breakdown: list[PeriodSummary] = []
     sources: list[SourceTrend] = []
@@ -495,6 +507,7 @@ def job_trends(
     return JobTrendResponse(
         metadata=_metadata(frame, filters, undated_count),
         interval=interval,
+        excluded_dates=int(excluded.sum()),
         undated_job_count=undated_count,
         series=[TrendPoint(period=row.period, count=row.count) for row in breakdown],
         breakdown=breakdown,
@@ -509,7 +522,7 @@ def emerging_skills(
     minimum_skill_sample_size: int = 5,
     limit: int = 20,
 ) -> EmergingSkillsResponse:
-    end_date = filters.end_date or datetime.now(UTC).date()
+    end_date = min(filters.end_date or datetime.now(UTC).date(), datetime.now(UTC).date() - timedelta(days=1))
     if filters.start_date:
         range_start = filters.start_date
         total_days = (end_date - range_start).days + 1
@@ -558,7 +571,8 @@ def emerging_skills(
     status: Literal["ok", "insufficient_history"] = "insufficient_history"
 
     if (
-        previous_skill_sample >= minimum_skill_sample_size
+        coverage(panel_days(session, previous_start, current_end), previous_start, current_end)
+        and previous_skill_sample >= minimum_skill_sample_size
         and current_skill_sample >= minimum_skill_sample_size
     ):
         previous_counts = {
@@ -580,7 +594,8 @@ def emerging_skills(
         for name, category, current_count in current_rows:
             old_count = previous_counts.get(name, (category, 0))[1]
             change = int(current_count) - int(old_count)
-            if change <= 0:
+            delta = int(current_count) / current_sample - int(old_count) / previous_sample
+            if delta <= 0:
                 continue
             results.append(
                 EmergingSkillItem(
@@ -588,12 +603,13 @@ def emerging_skills(
                     category=category,
                     previous_job_count=int(old_count),
                     current_job_count=int(current_count),
+                    share_change_pp=round(100 * delta, 3),
                     change_count=change,
                     change_percent=round(change * 100 / int(old_count), 2) if old_count else None,
                     label="increased" if old_count else "newly_observed",
                 )
             )
-        results = sorted(results, key=lambda item: (-item.change_count, -item.current_job_count, item.skill))[:limit]
+        results = sorted(results, key=lambda item: (-item.share_change_pp, -item.current_job_count, item.skill))[:limit]
         status = "ok"
 
     return EmergingSkillsResponse(
@@ -647,7 +663,21 @@ def data_source_stats(session: Session) -> DataSourceStatsResponse:
             last_sync = last_sync.replace(tzinfo=UTC)
         refresh_status = "recent" if datetime.now(UTC) - last_sync <= timedelta(days=1) else "historical"
     settings = get_settings()
+    latest = session.scalar(select(func.max(FeedCheck.day)))
+    checks = {}
+    if latest:
+        for c in session.scalars(select(FeedCheck).where(FeedCheck.day == latest).order_by(FeedCheck.source)):
+            group = checks.setdefault(c.source, dict(source=c.source, checked_at=c.checked_at,
+                                      checked_boards=0, failures=[], sampled=c.status == "sample"))
+            group["checked_boards"] += 1
+            if c.status in ("failed", "partial"):
+                group["failures"].append(f"{c.board} ({c.reason or c.status})")
+    state = availability().label("state")
     return DataSourceStatsResponse(
+        checks=list(checks.values()),
+        status_counts=dict(session.execute(select(state, func.count(Job.id)).where(
+            Job.source != "demo").group_by("state")).all()),
+        indexed_jobs=session.scalar(select(func.count(JobEmbedding.job_id))),
         live_search="jsearch" if settings.jsearch_api_enabled and settings.jsearch_api_key and settings.jsearch_daily_budget else None,
         providers=providers,
         total_collected_jobs=total_collected,
@@ -657,3 +687,26 @@ def data_source_stats(session: Session) -> DataSourceStatsResponse:
         last_successful_sync=last_sync,
         refresh_status=refresh_status,
     )
+
+
+def salary_comparison(session, filters, dimension):
+    frame, _, _ = _load_scope(session, filters, classify=dimension == "experience")
+    reported = frame.loc[(frame.salary_currency == "INR") & (frame.salary_period == "year")
+                         & (frame.salary_is_predicted == False)].copy()
+    if reported.empty:
+        return []
+    reported["pay"] = reported[["salary_min", "salary_max"]].apply(pd.to_numeric, errors="coerce").mean(axis=1)
+    reported = reported.loc[reported.pay > 0]
+    if dimension == "skill":
+        rows = session.execute(select(JobSkill.job_id, Skill.canonical_name)
+                               .join(Skill, Skill.id == JobSkill.skill_id)
+                               .where(JobSkill.job_id.in_(reported.id.tolist()),
+                                      Skill.category.in_(TECHNICAL_CATEGORIES))).all()
+        if not rows:
+            return []
+        reported = reported.merge(pd.DataFrame(rows, columns=["id", "skill"]), on="id")
+    column = {"role": "title", "experience": "experience_level", "location": "location",
+              "company": "company_name", "skill": "skill"}[dimension]
+    groups = reported.groupby(column).pay.agg(["size", "median"]).sort_values("size", ascending=False, kind="stable")
+    return [dict(label=_LEVEL_LABELS.get(label, label) if dimension == "experience" else label,
+                 listings=int(row["size"]), median=float(row["median"])) for label, row in groups.iterrows()]

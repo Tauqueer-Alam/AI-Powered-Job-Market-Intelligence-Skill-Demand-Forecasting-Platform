@@ -60,3 +60,17 @@ def skill_gap_report(
         existing_skills=payload.existing_skills,
         minimum_role_jobs=payload.minimum_role_jobs,
     )
+
+
+@router.get("/vocabulary")
+def resume_vocabulary():
+    from app.nlp.taxonomy import SKILL_TAXONOMY
+    return [{"skill": d.canonical_name, "aliases": d.all_aliases} for d in SKILL_TAXONOMY]
+
+
+@router.post("/gap/preview", response_model=SkillGapResponse)
+def guest_skill_gap(payload: SkillGapRequest, session: Session = Depends(get_db)):
+    return build_skill_gap_report(
+        session, None, target_role=payload.target_role, location=payload.location,
+        existing_skills=payload.existing_skills or [], minimum_role_jobs=3,
+    )

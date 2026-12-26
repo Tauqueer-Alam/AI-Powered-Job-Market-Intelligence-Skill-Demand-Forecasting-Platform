@@ -293,9 +293,9 @@ def test_source_trends_preserve_shared_dates_and_distinct_totals(analytics_clien
     with app.state.analytics_test_sessionmaker() as db:
         jobs = db.query(Job).filter(Job.source == "analytics-test").order_by(Job.source_job_id).all()
         jobs[0].source = "greenhouse"
-        jobs[1].source = "youth4work"
+        jobs[1].source = "ashby"
         jobs[1].posted_at = jobs[0].posted_at
-        jobs[2].source = "youth4work"
+        jobs[2].source = "ashby"
         jobs[2].posted_at = jobs[0].posted_at
         db.commit()
 
@@ -307,9 +307,9 @@ def test_source_trends_preserve_shared_dates_and_distinct_totals(analytics_clien
     assert result["breakdown"] == original["breakdown"]
     period = result["breakdown"][0]
     assert (period["count"], period["companies"], period["locations"], period["skills"]) == (3, 2, 2, 3)
-    a, b = result["sources"]
+    b, a = result["sources"]
     assert (a["source"], a["dated_count"], a["breakdown"][0]["skills"]) == ("greenhouse", 1, 2)
-    assert (b["source"], b["dated_count"], b["breakdown"][0]["skills"]) == ("youth4work", 2, 2)
+    assert (b["source"], b["dated_count"], b["breakdown"][0]["skills"]) == ("ashby", 2, 2)
     assert b["peak_date"] == "2026-01-10" and b["peak_count"] == 2
     assert a["breakdown"][0]["period"] == b["breakdown"][0]["period"] == period["period"]
     assert result["undated_job_count"] == 1
@@ -326,6 +326,13 @@ def test_weekly_monthly_trends_and_emerging_skill_windows(analytics_client: Test
         "/api/v1/analytics/trends",
         params={"interval": "weekly", "start_date": "2026-01-01", "end_date": "2026-03-31"},
     )
+    from datetime import timedelta
+    from app.models.entities import FeedCheck
+    with app.state.analytics_test_sessionmaker.begin() as db:
+        for i in range(60):
+            check = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(days=i)
+            db.add(FeedCheck(day=check.date(), source="greenhouse", board="a", status="complete",
+                             checked_at=check, listings=1))
     emerging = analytics_client.get(
         "/api/v1/analytics/emerging-skills",
         params={

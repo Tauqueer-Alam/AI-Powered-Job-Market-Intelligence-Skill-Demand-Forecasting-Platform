@@ -71,6 +71,7 @@ class SalaryBand(BaseModel):
 
 class VerifiedSalarySummary(BaseModel):
     valid_salary_records: int
+    median_salary: float | None
     average_salary: float | None
     minimum_salary: float | None
     maximum_salary: float | None
@@ -87,7 +88,18 @@ class ProviderSourceStat(BaseModel):
     last_successful_sync: datetime | None
 
 
+class SourceCheck(BaseModel):
+    source: str
+    checked_at: datetime
+    checked_boards: int
+    failures: list[str]
+    sampled: bool
+
+
 class DataSourceStatsResponse(BaseModel):
+    checks: list[SourceCheck] = []
+    status_counts: dict[str, int] = {}
+    indexed_jobs: int = 0
     providers: list[ProviderSourceStat]
     total_collected_jobs: int
     unique_jobs: int
@@ -129,6 +141,7 @@ class SourceTrend(BaseModel):
 class JobTrendResponse(BaseModel):
     metadata: AnalyticsMetadata
     interval: Literal["daily", "weekly", "monthly"]
+    excluded_dates: int = 0
     undated_job_count: int
     series: list[TrendPoint]
     breakdown: list[PeriodSummary] = []
@@ -140,6 +153,7 @@ class EmergingSkillItem(BaseModel):
     category: str | None
     previous_job_count: int
     current_job_count: int
+    share_change_pp: float
     change_count: int
     change_percent: float | None
     label: Literal["increased", "newly_observed"]
