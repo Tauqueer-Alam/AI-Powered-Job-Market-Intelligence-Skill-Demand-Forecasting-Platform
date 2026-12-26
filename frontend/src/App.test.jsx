@@ -163,7 +163,7 @@ function route(path, method, data, url) {
     return {
       skill: path.endsWith("/1") ? "Python" : "Java",
       status: "insufficient_history",
-      historical: [{ period: "2026-12-01", observed_job_count: 6 }],
+      historical: [{ period: "2026-11-01", observed_job_count: 6 }],
       forecast: [],
       required_observations: 24,
     };
@@ -357,6 +357,9 @@ test("home labels historical data when neither skill has a forecast", async () =
   expect(graph.textContent).toContain("Java · 6");
   expect(graph.textContent).toContain("Python · 6");
   await screen.findByText(/Forecasts need 24 consecutive months/);
+  await screen.findByText(
+    /3 Youth4work postings in the archive share 9 Nov 2026/,
+  );
 });
 test.each([false, true])(
   "home chat sends a question, signed in = %s",

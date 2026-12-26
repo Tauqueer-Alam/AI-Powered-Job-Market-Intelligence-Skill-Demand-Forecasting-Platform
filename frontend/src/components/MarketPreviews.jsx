@@ -12,6 +12,7 @@ import {
   endpoint,
   formatDate,
   Panel,
+  sourceName,
   State,
   useData,
   withParams,
@@ -108,7 +109,7 @@ export function SalaryPreview({ params }) {
   );
 }
 
-function Comparison({ results, frequency }) {
+function Comparison({ results, frequency, feeds }) {
   const predicted = results.some((r) => r.forecast.length);
   const series = results.map((r) => (predicted ? r.forecast : r.historical));
   const periods = [...new Set(series.flat().map((p) => p.period))].sort();
@@ -130,6 +131,19 @@ function Comparison({ results, frequency }) {
   if (!rows.length)
     return <Empty>No dated observations for these skills.</Empty>;
   const monthly = frequency === "monthly";
+  const cluster =
+    !predicted &&
+    feeds.find(
+      (feed) =>
+        feed.peak_count > 1 &&
+        feed.peak_count > feed.dated_count / 2 &&
+        shown.some((period) => {
+          if (monthly) return period.slice(0, 7) === feed.peak_date.slice(0, 7);
+          const days =
+            (Date.parse(feed.peak_date) - Date.parse(period)) / 86400000;
+          return days >= 0 && days < 7;
+        }),
+    );
   const label = predicted ? "Forecast" : "Observed";
   const missing = results.filter((_, i) => !series[i].length);
   return (
@@ -199,6 +213,13 @@ function Comparison({ results, frequency }) {
             missing.map((r) => r.skill).join(", ") +
             "."}
       </small>
+      {cluster && (
+        <small className="footnote">
+          {count(cluster.peak_count)} {sourceName(cluster.source)} postings in
+          the archive share {formatDate(cluster.peak_date)}. This can cause a
+          spike in skill mentions.
+        </small>
+      )}
     </>
   );
 }
@@ -209,7 +230,7 @@ function useDemand(skill, frequency) {
   );
 }
 
-export function DemandPreview() {
+export function DemandPreview({ feeds = [] }) {
   const catalog = useData(endpoint("skills", { limit: 100 }));
   const [frequency, change] = useState("monthly");
   const [selected, setSelected] = useState([]);
@@ -269,11 +290,19 @@ export function DemandPreview() {
             <State query={first}>
               {(a) =>
                 ids.length === 1 ? (
-                  <Comparison results={[a]} frequency={frequency} />
+                  <Comparison
+                    results={[a]}
+                    frequency={frequency}
+                    feeds={feeds}
+                  />
                 ) : (
                   <State query={second}>
                     {(b) => (
-                      <Comparison results={[a, b]} frequency={frequency} />
+                      <Comparison
+                        results={[a, b]}
+                        frequency={frequency}
+                        feeds={feeds}
+                      />
                     )}
                   </State>
                 )

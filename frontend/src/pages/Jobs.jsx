@@ -115,14 +115,18 @@ export function JobList({ jobs, compact = false, attribution }) {
           {job.id && <Save job={job} />}
         </article>
       ))}
-      {compact &&
-        [...new Set(jobs.map((j) => j.source))].map((name) => (
-          <Source
-            key={name}
-            name={name}
-            country={jobs.find((j) => j.source === name).country_code}
-          />
-        ))}
+      {compact && (
+        <div className="job-info compact-sources">
+          <span>Sources</span>
+          {[...new Set(jobs.map((j) => j.source))].map((name) => (
+            <Source
+              key={name}
+              name={name}
+              country={jobs.find((j) => j.source === name).country_code}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

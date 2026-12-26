@@ -376,7 +376,7 @@ export default function DashboardPage() {
           </State>
         </Panel>
         <SalaryPreview params={params} />
-        <DemandPreview />
+        <DemandPreview feeds={range ? [] : feeds} />
         <Assistant compact />
       </div>
       <div className="overview-grid">

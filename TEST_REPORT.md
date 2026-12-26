@@ -1,5 +1,22 @@
 # TalentTrend AI verification
 
+## Public release on 26 December 2026
+
+| Check | Observed result |
+| --- | --- |
+| Automated checks | 125 backend tests and 29 frontend tests passed. Vite built the production bundle. The backend run emitted 30 warnings. |
+| Public deployment | The Vercel web app reached the Docker service on Render and the Neon schema at `3192c1d778b9`. Desktop and phone layouts showed real market counts, skills and pay. |
+| [First daily collection](https://github.com/Tauqueer-Alam/AI-Powered-Job-Market-Intelligence-Skill-Demand-Forecasting-Platform/actions/runs/51951909656) | The manual run of the scheduled workflow checked 692 Greenhouse postings on 30 employer boards and 240 Youth4work postings. Render accepted all 932 records and stored 30 board observations. |
+| Coverage | 2,028 archived India listings across 198 companies. 782 Greenhouse and 1,246 Youth4work records. 1,784 had skill evidence and 246 had comparable reported annual pay in INR. No Adzuna, JSearch or demo rows were present in the public archive. |
+| Record checks | No repeated job IDs within a source, missing or future posting dates, missing HTTPS source links or inverted pay ranges. This checks stored values. Vacancies can close, and the same job may appear on multiple sites. |
+| Live search | A guest request returned 401. One deliberate signed-in JSearch query returned ten results with ten application links. Persistence was disabled. The shared usage counter increased to one. |
+| User flows | Checked registration, session renewal, password reveal and masking, bookmark addition and removal, recent-job filtering and logout. Removed the temporary test accounts. |
+| Assistant | A guest received skill advice with counts from the archive. The same question while signed in returned a Gemini 3.1 Flash Lite answer with four citations. |
+
+The totals above describe this release check. New collections change them. Greenhouse counts represent selected employer boards. Of the Youth4work records, 967 share 9 November 2026 as their supplied date. The dashboard flags this concentration. One day of board observations cannot establish weekly growth. Forecasts require enough consecutive observations and a trained model.
+
+## Earlier local verification
+
 **19 December 2026**
 
 | Check | Result |

@@ -1041,8 +1041,13 @@ time,
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.compact .source {
-  margin-top: 9px;
+.compact-sources {
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.compact-sources > span:not(:first-child) {
+  color: var(--green);
+  font-weight: 550;
 }
 .latest .panel-head {
   margin-bottom: 5px;

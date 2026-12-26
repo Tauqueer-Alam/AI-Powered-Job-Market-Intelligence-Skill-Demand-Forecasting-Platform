@@ -234,7 +234,9 @@ export default function AppShell() {
                       <small>{saved.data?.length || 0}</small>
                     )}
                     {path === "/assistant" && (
-                      <span className="ai-mark">AI</span>
+                      <span className="ai-mark" aria-hidden="true">
+                        AI
+                      </span>
                     )}
                   </NavLink>
                 ))}
@@ -297,7 +299,7 @@ export default function AppShell() {
               <Search size={17} />
               <input
                 ref={search}
-                placeholder="Search jobs, companies, skills…"
+                placeholder="Search jobs or skills…"
                 maxLength={200}
                 aria-label="Search jobs, companies or skills"
               />
@@ -306,7 +308,11 @@ export default function AppShell() {
             {!loading &&
               (user ? (
                 <div className="user" ref={userMenu}>
-                  <button onClick={() => show(!menu)} aria-expanded={menu}>
+                  <button
+                    aria-label="Account menu"
+                    onClick={() => show(!menu)}
+                    aria-expanded={menu}
+                  >
                     <span className="avatar">
                       {user.email.slice(0, 2).toUpperCase()}
                     </span>
@@ -380,11 +386,11 @@ export default function AppShell() {
           <h3>Data coverage</h3>
           <p>
             {sources.data
-              ? sources.data.unique_jobs +
-                " unique listings · " +
-                sources.data.usable_descriptions +
+              ? count(sources.data.unique_jobs) +
+                " source records · " +
+                count(sources.data.usable_descriptions) +
                 " full descriptions · " +
-                sources.data.jobs_with_extracted_skills +
+                count(sources.data.jobs_with_extracted_skills) +
                 " listings with skill evidence. Last collected " +
                 formatDate(sources.data.last_successful_sync) +
                 "."
@@ -406,8 +412,9 @@ export default function AppShell() {
             closed. Confirm availability on the original site.
           </p>
           <p>
-            Counts cover this sample of Indian jobs. Several postings can share
-            a publication date, and short descriptions can omit skills or pay.
+            We count each listing ID once per source. A job may appear on both
+            sites. Shared posting dates can cause spikes, and excerpts can omit
+            skills or pay.
           </p>
           <h3>How your data is used</h3>
           <p>

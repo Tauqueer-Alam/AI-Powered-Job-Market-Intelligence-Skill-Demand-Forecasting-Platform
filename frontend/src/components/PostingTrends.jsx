@@ -200,8 +200,8 @@ export function PostingTrends({
         <p>
           {source === "greenhouse" &&
             "Greenhouse reports each employer’s first publication date. "}
-          These are posting dates from a snapshot of job listings. They cannot
-          measure hiring growth.
+          Each bar groups archived listings by the date the source supplied.
+          Employers can close a listing after we collect it.
           {clustered &&
             source &&
             clustered.source !== source &&
