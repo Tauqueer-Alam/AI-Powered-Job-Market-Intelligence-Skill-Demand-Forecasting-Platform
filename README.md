@@ -12,7 +12,15 @@ Render builds [the backend image](backend/Dockerfile) from the `main` branch. Us
 
 - Set `ENVIRONMENT=production`, a random `JWT_SECRET_KEY`, and `CORS_ORIGINS` as a JSON array containing the HTTPS frontend origin. Use the hosting service's secret settings for credentials.
 - Set `DATABASE_URL` to a pooled Neon connection using the `postgresql+psycopg://` scheme and TLS. Before deploying schema changes, run `python -m alembic upgrade head` from `backend/` with a direct, non-pooled owner URL in `MIGRATION_DATABASE_URL`. Keep this variable out of the running web service.
-- The hosted app uses stored listings and semantic search over the career guides. Sign in to use Gemini and save conversations. Guests get local answers. Live job providers, scheduled ingestion and demo records remain disabled.
+- The hosted app uses semantic search over career guides. Guests get local answers. Sign in to save conversations and use Gemini when available. Generation is capped at 25 requests per user and 250 across the app per UTC day, with local answers available when the limit is reached.
+
+### How public data stays current
+
+The [daily refresh](.github/workflows/refresh-market.yml) is scheduled for 02:17 UTC (07:47 IST) on the default branch. It checks 30 selected Greenhouse employer boards for India and the first 12 pages of the Youth4work feed. Run it manually from the Actions tab on main or preview the feeds locally with `python -m scripts.refresh_market` from `backend/` using Python 3.12. A short-lived GitHub identity authorizes batches on Render. The workflow has no Neon credentials. If moving this project, adjust the repository identity and workflow checks in `app/routers/v1/feed.py` and the service URL in `scripts/refresh_market.py`.
+
+The archive keeps older listings for historical comparisons. Each provider ID is counted once within that provider. The same vacancy may appear on different sites. Select **Seen in last 48 hours** in Job explorer to narrow the sample and check the original listing before applying. The public archive excludes demo, Adzuna and JSearch records. Salary summaries use comparable pay periods and currencies. Trends group records by source posting date and flag concentrations. Weekly growth uses only complete Greenhouse boards observed on both dates seven days apart. It appears on the unfiltered dashboard once a comparison is possible.
+
+Signed-in users may explicitly request a live JSearch query through RapidAPI. Render holds `JSEARCH_API_KEY` privately with `JSEARCH_API_ENABLED=true`, `JSEARCH_PERSISTENCE_ALLOWED=false` and `JSEARCH_DAILY_BUDGET=5`. Each user gets up to two attempts within that shared daily budget. Limits reset at 00:00 UTC. Results stay separate from the archive and aggregate charts.
 
 To test the image from the repository root, supply a test database URL and a separate signing key in your shell environment. On Docker Desktop, use `host.docker.internal` as the database host to reach PostgreSQL on the host machine.
 

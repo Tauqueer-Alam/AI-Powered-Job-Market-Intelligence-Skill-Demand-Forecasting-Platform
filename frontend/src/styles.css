@@ -995,6 +995,16 @@ time,
 }
 .job-info {
   margin-top: 4px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.job-excerpt {
+  margin: 4px 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.job-row time {
+  white-space: nowrap;
 }
 .source {
   min-width: 116px;

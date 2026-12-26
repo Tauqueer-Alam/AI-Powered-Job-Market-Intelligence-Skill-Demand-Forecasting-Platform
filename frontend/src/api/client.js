@@ -44,6 +44,24 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const request = error.config;
+    // A sleeping Render service can return a gateway error while it starts.
+    // Only replay public reads. A live search consumes the provider quota.
+    if (
+      request?.method === "get" &&
+      /^\/api\/v1\/(analytics\/|jobs\/library(?:\?|$)|forecasts\/|assistant\/status$)/.test(
+        request.url,
+      ) &&
+      [502, 504].includes(error.response?.status) &&
+      (request.wakeRetries || 0) < 2
+    ) {
+      request.wakeRetries = (request.wakeRetries || 0) + 1;
+      await new Promise((resolve) =>
+        setTimeout(resolve, 4000 * request.wakeRetries),
+      );
+      if (request.signal?.aborted || request.sessionGeneration !== generation)
+        throw error;
+      return api(request);
+    }
     if (
       error.response?.status !== 401 ||
       !request ||

@@ -183,7 +183,7 @@ function Comparison({ results, frequency }) {
         })}
       </div>
       <small className="footnote">
-        {label} listings
+        {label} listings · All sources
         {!predicted &&
           (results.every((r) => r.status === "insufficient_history")
             ? " · Forecasts need " +

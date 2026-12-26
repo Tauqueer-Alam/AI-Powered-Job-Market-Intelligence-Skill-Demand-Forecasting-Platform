@@ -29,7 +29,14 @@ import {
   Menu,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { Brand, Notice, useData, formatDate } from "./Shared";
+import {
+  Brand,
+  Notice,
+  useData,
+  formatDate,
+  sourceName,
+  count,
+} from "./Shared";
 import { api, message } from "../api/client";
 const groups = [
   [
@@ -113,6 +120,12 @@ export default function AppShell() {
     userMenu = useRef(null);
   const saved = useData(user ? "/api/v1/jobs/saved" : null),
     sources = useData("/api/v1/analytics/data-sources");
+  const [starting, setStarting] = useState(false);
+  useEffect(() => {
+    if (!sources.loading) return setStarting(false);
+    const timer = setTimeout(() => setStarting(true), 5000);
+    return () => clearTimeout(timer);
+  }, [sources.loading]);
   const [group, items] = groups.find(([, links]) =>
     links.some(([path]) => path === loc.pathname),
   ) || ["Workspace", []];
@@ -338,6 +351,12 @@ export default function AppShell() {
               ))}
           </header>
           <main className="content">
+            {starting && (
+              <p role="status">
+                Connecting to the job database. The first visit after a quiet
+                period can take about a minute.
+              </p>
+            )}
             <Notice error={error || saved.error} />
             <Outlet />
           </main>
@@ -371,10 +390,37 @@ export default function AppShell() {
                 "."
               : "Collection data unavailable."}
           </p>
+          {sources.data?.providers?.length > 0 && (
+            <ul>
+              {sources.data.providers.map((p) => (
+                <li key={p.provider}>
+                  <b>{sourceName(p.provider)}</b> · {count(p.unique_jobs)}{" "}
+                  listings · last seen {formatDate(p.last_successful_sync)}
+                </li>
+              ))}
+            </ul>
+          )}
           <p>
-            Counts describe this collection. Missing periods and excerpts limit
-            what can be inferred about the wider market.
+            We check selected Greenhouse employer boards and recent Youth4work
+            listings daily. Older postings stay in the collection and may have
+            closed. Confirm availability on the original site.
           </p>
+          <p>
+            Counts cover this sample of Indian jobs. Several postings can share
+            a publication date, and short descriptions can omit skills or pay.
+          </p>
+          <h3>How your data is used</h3>
+          <p>
+            Guest chat uses local sources and messages are not saved. Signed-in
+            chats are saved and may send your question and relevant context to
+            Google Gemini. Leave out personal details.
+          </p>
+          {sources.data?.live_search === "jsearch" && (
+            <p>
+              Live search sends keywords, location and country to JSearch via
+              RapidAPI. Results stay out of the job database and charts.
+            </p>
+          )}
           <button className="primary" onClick={() => help.current.close()}>
             Got it
           </button>

@@ -16,12 +16,9 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Bars, Sparkline } from "../components/Charts";
+import { PostingTrends, postingWindow } from "../components/PostingTrends";
 import {
-  PostingTrends,
-  postingWindow,
   sourceName,
-} from "../components/PostingTrends";
-import {
   useData,
   endpoint,
   withParams,
@@ -248,18 +245,33 @@ export default function DashboardPage() {
             <strong>
               {growth == null
                 ? data
-                  ? "More history needed"
+                  ? range
+                    ? "All time only"
+                    : "More history needed"
                   : "—"
                 : (growth > 0 ? "+" : "") + count(growth) + "%"}
             </strong>
+            {growth != null && (
+              <small>7 days · {data.growth_boards} boards</small>
+            )}
           </div>
         </button>
       </section>
       <div className="growth-info" id="growth-info" hidden={!growthInfo}>
-        Job growth compares the number of openings across repeated collections.
-        {growth == null &&
-          " We need more comparable collections to measure it."}{" "}
-        The trends chart groups current listings by posting date.
+        Job growth compares repeated collections from the same Greenhouse
+        employer boards seven days apart.{" "}
+        {range ? (
+          "Choose All time to see the latest weekly comparison."
+        ) : growth == null ? (
+          "A percentage will appear once we have two comparable snapshots."
+        ) : (
+          <>
+            Openings changed from {count(data.growth_previous)} to{" "}
+            {count(data.growth_current)} across {count(data.growth_boards)}{" "}
+            boards in the week ending {formatDate(data.growth_as_of)}.
+          </>
+        )}{" "}
+        Job trends group collected listings by their posting dates.
       </div>
       <div className="insights">
         <Panel

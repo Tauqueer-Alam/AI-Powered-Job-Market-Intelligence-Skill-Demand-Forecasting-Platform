@@ -25,7 +25,9 @@ export function useData(path) {
           ? {}
           : api.get(path, {
               signal: ctl.signal,
-              timeout: path.endsWith("assistant/status") ? 90000 : api.defaults?.timeout,
+              timeout: path.endsWith("assistant/status")
+                ? 90000
+                : api.defaults?.timeout,
             }),
       )
       .then(({ data }) => {
@@ -149,6 +151,13 @@ export function Panel({ title, action, children, className = "" }) {
     </section>
   );
 }
+const names = {
+  greenhouse: "Greenhouse",
+  youth4work: "Youth4work",
+  adzuna: "Adzuna",
+  jsearch: "JSearch",
+};
+export const sourceName = (source) => names[source] || source || "All sources";
 export function Source({ name, country, attribution }) {
   const urls = {
     adzuna:
@@ -160,13 +169,12 @@ export function Source({ name, country, attribution }) {
     jsearch: "https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch",
   };
   const url = attribution?.href || urls[name];
-  return url ? (
+  return url && safeUrl(url) ? (
     <a target="_blank" rel="noreferrer" className="source" href={url}>
-      {attribution?.label || (name === "adzuna" ? "Adzuna" : "JSearch")}{" "}
-      <ArrowUpRight size={13} />
+      {attribution?.label || sourceName(name)} <ArrowUpRight size={13} />
     </a>
   ) : (
-    <span>{name}</span>
+    <span>{sourceName(name)}</span>
   );
 }
 export function safeUrl(url) {

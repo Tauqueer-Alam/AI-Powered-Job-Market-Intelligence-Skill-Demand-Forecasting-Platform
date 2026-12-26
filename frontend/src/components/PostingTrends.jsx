@@ -1,7 +1,5 @@
-import { count, Empty, formatDate } from "./Shared";
+import { count, Empty, formatDate, sourceName } from "./Shared";
 
-const names = { greenhouse: "Greenhouse", youth4work: "Youth4work" };
-export const sourceName = (source) => names[source] || source || "All sources";
 const iso = (day) => day.toISOString().slice(0, 10);
 
 function periodBounds(day, interval) {

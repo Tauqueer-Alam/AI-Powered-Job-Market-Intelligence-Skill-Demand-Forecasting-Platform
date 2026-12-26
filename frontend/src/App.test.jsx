@@ -14,6 +14,7 @@ const job = {
   title: "Python Engineer",
   company_name: "Example Labs",
   location: "Leeds",
+  last_seen_at: "2026-12-04T12:00:00Z",
   posted_at: "2026-12-02",
   description: "Build data tools",
   description_is_snippet: true,
@@ -28,7 +29,7 @@ const profile = {
   full_name: "T Tester",
 };
 const metadata = { sample_size: 4 };
-let loggedIn, requests, saved, history, failNext;
+let loggedIn, requests, saved, history, failNext, liveSearch;
 function route(path, method, data, url) {
   if (path === "auth/refresh") return loggedIn ? token : null;
   if (path === "auth/login" || path === "auth/register") {
@@ -45,11 +46,26 @@ function route(path, method, data, url) {
   if (path === "jobs/abc") return job;
   if (path === "jobs/abc/skills")
     return [{ canonical_name: "Python", extraction_method: "title_only" }];
-  if (path === "jobs/library" || path === "jobs")
+  if (path === "jobs")
+    return {
+      jobs: [
+        {
+          ...job,
+          source: "jsearch",
+          id: null,
+          source_job_id: "test",
+          last_seen_at: null,
+        },
+      ],
+      page_size: 10,
+      total_results: 230,
+    };
+  if (path === "jobs/library")
     return { jobs: [job], page_size: 12, total_results: 1 };
   if (path === "analytics/data-sources")
     return {
       unique_jobs: 4,
+      live_search: liveSearch,
       last_successful_sync: "2026-12-03",
       jobs_with_extracted_skills: 3,
       usable_descriptions: 1,
@@ -192,6 +208,7 @@ function route(path, method, data, url) {
   throw Error("Unmocked " + path);
 }
 beforeEach(() => {
+  liveSearch = null;
   loggedIn = false;
   requests = [];
   saved = [];
@@ -419,6 +436,45 @@ test("global search opens the library and detail page", async () => {
     job.source_url,
   );
   expect(safeUrl("javascript:alert(0)")).toBe(null);
+});
+const liveRequests = () =>
+  requests.filter((r) => r.url.startsWith("/api/v1/jobs?"));
+test("the recent filter checks stored jobs without using provider quota", async () => {
+  const ui = start("/jobs");
+  await screen.findByText(/Last seen 0?4 Dec 2026/);
+  expect(screen.queryByRole("option", { name: /JSearch/ })).toBeNull();
+  await ui.selectOptions(screen.getByLabelText("Job source"), "recent");
+  await ui.click(button("Search"));
+  await waitFor(() =>
+    expect(requests.some((r) => r.url.includes("recently_seen=true"))).toBe(
+      true,
+    ),
+  );
+  expect(liveRequests()).toHaveLength(0);
+});
+test("guest live search requires sign-in", async () => {
+  liveSearch = "jsearch";
+  const ui = start("/jobs");
+  await screen.findByRole("option", { name: /JSearch/ });
+  await ui.selectOptions(screen.getByLabelText("Job source"), "provider");
+  await screen.findByText("Sign in to use JSearch");
+  expect(button("Search").disabled).toBe(true);
+  expect(liveRequests()).toHaveLength(0);
+});
+test("only a signed-in submit requests live results, once, without bookmarks", async () => {
+  liveSearch = "jsearch";
+  const ui = start("/jobs?source=provider&q=Engineer", true);
+  await screen.findByRole("option", { name: /JSearch/ });
+  await ui.selectOptions(screen.getByLabelText("Job source"), "provider");
+  await screen.findByText(/Enter a role/);
+  expect(liveRequests()).toHaveLength(0);
+  await ui.click(button("Search"));
+  await screen.findByText("View vacancy");
+  expect(liveRequests()).toHaveLength(1);
+  expect(liveRequests()[0].url).toContain(
+    "title=Engineer&country=in&page=1&page_size=10",
+  );
+  expect(screen.queryByRole("button", { name: /Save Python/ })).toBeNull();
 });
 test("bookmarks can be saved, revisited and removed", async () => {
   const ui = start("/jobs", true);
