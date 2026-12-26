@@ -64,11 +64,12 @@ def analytics_overview(
 @router.get("/skills", response_model=SkillDemandResponse)
 def skills_demand(
     filters: AnalyticsFilters = Filters,
-    category: str | None = Query(default=None, max_length=80),
+    category: str | None = Query(default=None, max_length=80, description="Technical Skills, Soft Skills or an exact skill category"),
     limit: int = Query(default=20, ge=1, le=100),
+    include_all: bool = Query(default=False, description="Return every skill found in the matched listings, ignoring limit"),
     session: Session = Depends(get_db),
 ) -> SkillDemandResponse:
-    return skill_demand(session, filters, category=category, limit=limit)
+    return skill_demand(session, filters, category=category, limit=None if include_all else limit)
 
 
 @router.get("/programming-languages", response_model=SkillDemandResponse)

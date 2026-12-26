@@ -239,6 +239,38 @@ def test_skill_and_programming_language_demand_uses_job_skill_joins(analytics_cl
     assert programming_response.json()["jobs_with_skill_data"] == 5
 
 
+def test_category_ranking_filters_before_limiting_and_links_to_the_same_jobs(analytics_client: TestClient) -> None:
+    with app.state.analytics_test_sessionmaker.begin() as session:
+        soft = Skill(canonical_name="Communication", slug="communication", category="Soft Skills", aliases=[])
+        extra = [Skill(canonical_name=f"Tool {i}", slug=f"tool-{i}", category="Databases", aliases=[])
+                 for i in range(55)]
+        session.add_all([soft, *extra])
+        jobs = session.query(Job).filter(Job.source != "demo").order_by(Job.source_job_id).all()
+        for job in jobs:
+            for skill in [soft, *(extra if job == jobs[0] else [])]:
+                session.add(JobSkill(job=job, skill=skill, confidence=1, extraction_method="test", extractor_version="v1"))
+
+    path = "/api/v1/analytics/skills"
+    def demand(**params):
+        response = analytics_client.get(path, params=params)
+        assert response.status_code == 200, response.text
+        return response.json()["distribution"]
+
+    all_skills = demand(include_all=True)
+    assert len(all_skills) == 60 and all_skills[0]["skill"] == "Communication"
+    assert demand(category="Soft Skills") == all_skills[:1]
+    assert demand(category="Technical Skills", limit=5) == all_skills[1:6]
+    filters = dict(role="Backend", location="Toronto", start_date="2026-01-01", end_date="2026-01-31")
+    top = demand(**filters, category="Technical Skills", limit=1)[0]
+    assert (top["skill"], top["job_count"]) == ("Python", 2)
+    for level, expected in [(None, 2), ("senior", 1)]:
+        if level:
+            filters["experience_level"] = level
+        jobs = analytics_client.get("/api/v1/jobs/library", params={**filters, "skill": top["skill"]}).json()
+        assert jobs["total_results"] == expected
+        assert all("Backend" in job["title"] for job in jobs["jobs"])
+
+
 def test_salary_analysis_separates_currency_period_and_missing_values(analytics_client: TestClient) -> None:
     response = analytics_client.get("/api/v1/analytics/salaries")
 

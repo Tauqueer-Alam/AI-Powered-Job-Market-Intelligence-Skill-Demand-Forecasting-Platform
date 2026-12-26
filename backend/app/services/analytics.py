@@ -9,6 +9,7 @@ from sqlalchemy import Select, and_, distinct, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.services.markets import market_conditions
+from app.nlp.taxonomy import CATEGORY_NAMES
 from app.core.config import get_settings
 from app.models.entities import BoardObservation
 from app.models import Company, Job, JobSkill, Skill
@@ -33,6 +34,7 @@ from app.schemas.analytics import (
 )
 
 ExperienceLevel = Literal["entry", "mid", "senior", "lead", "executive", "unspecified"]
+TECHNICAL_CATEGORIES = tuple(name for name in CATEGORY_NAMES if name != "Soft Skills")
 
 _LEVEL_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("executive", (r"\bexecutive\b", r"\bdirector\b", r"\bvice president\b", r"\bvp\b", r"\bchief\b")),
@@ -82,9 +84,9 @@ def classify_experience(title: str | None, description: str | None, is_snippet: 
     return "unspecified"
 
 
-def _base_filters(filters: AnalyticsFilters) -> list:
+def _base_filters(filters: AnalyticsFilters, *, exact_location: bool = False) -> list:
     conditions = [Job.source != "demo"]
-    conditions.extend(market_conditions(filters.location, filters.country))
+    conditions.extend(market_conditions(filters.location, filters.country, exact=exact_location))
     if filters.role:
         conditions.append(Job.title.icontains(filters.role.strip(), autoescape=True))
     return conditions
@@ -110,8 +112,9 @@ def _rows_statement(*, descriptions: bool = False) -> Select:
     ).select_from(Job).outerjoin(Company, Job.company_id == Company.id)
 
 
-def _load_scope(session: Session, filters: AnalyticsFilters, *, classify: bool = False) -> tuple[pd.DataFrame, Select, int]:
-    conditions = _base_filters(filters)
+def matching_job_ids(session: Session, filters: AnalyticsFilters, *, exact_location: bool = False) -> Select:
+    """Use the same title, market and experience rules in analytics and job drill-downs."""
+    conditions = _base_filters(filters, exact_location=exact_location)
     scope_ids = select(Job.id).where(*conditions)
 
     if filters.experience_level:
@@ -128,7 +131,11 @@ def _load_scope(session: Session, filters: AnalyticsFilters, *, classify: bool =
         else:
             selected_ids = []
         scope_ids = select(Job.id).where(Job.id.in_(selected_ids))
+    return scope_ids
 
+
+def _load_scope(session: Session, filters: AnalyticsFilters, *, classify: bool = False) -> tuple[pd.DataFrame, Select, int]:
+    scope_ids = matching_job_ids(session, filters)
     undated_count = int(
         session.scalar(
             select(func.count(Job.id)).where(
@@ -326,7 +333,7 @@ def skill_demand(
     filters: AnalyticsFilters,
     *,
     category: str | None = None,
-    limit: int = 20,
+    limit: int | None = 20,
 ) -> SkillDemandResponse:
     frame, _, undated_count = _load_scope(session, filters)
     ids = _scope_job_ids(frame)
@@ -337,7 +344,9 @@ def skill_demand(
             distribution=[],
         )
     conditions = [JobSkill.job_id.in_(ids)]
-    if category:
+    if category == "Technical Skills":
+        conditions.append(Skill.category.in_(TECHNICAL_CATEGORIES))
+    elif category:
         conditions.append(Skill.category == category)
     rows = session.execute(
         select(Skill.canonical_name, Skill.category, func.count(distinct(JobSkill.job_id)).label("job_count"))

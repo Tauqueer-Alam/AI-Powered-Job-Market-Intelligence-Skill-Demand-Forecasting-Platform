@@ -11,7 +11,7 @@ from app.models import Company, Job, JobSkill, SavedJob, Skill, User
 from app.repositories.jobs import _insert
 from app.routers.deps import get_current_user
 from app.schemas.common import JobRead
-from app.services.markets import market_conditions
+from app.services.analytics import AnalyticsFilters, ExperienceLevel, matching_job_ids
 from app.services.jobs import _orm_to_read, get_job
 
 router = APIRouter(tags=["jobs"])
@@ -29,6 +29,8 @@ def library(
     start_date: date | None = None,
     end_date: date | None = None,
     q: str = Query("", max_length=200),
+    role: str | None = Query(None, max_length=200),
+    experience_level: ExperienceLevel | None = None,
     location: str = Query("", max_length=240),
     country: str | None = Query(None, pattern="^[A-Za-z]{2}$"),
     paid_only: bool = False,
@@ -39,7 +41,8 @@ def library(
     page_size: int = Query(12, ge=1, le=50),
     session: Session = Depends(get_db),
 ) -> LibraryPage:
-    query = select(Job).where(Job.source != "demo")
+    filters = AnalyticsFilters(role=role, location=location, country=country, experience_level=experience_level)
+    query = select(Job).where(Job.id.in_(matching_job_ids(session, filters, exact_location=exact_location)))
     if recently_seen:
         query = query.where(Job.last_seen_at >= datetime.now(UTC) - timedelta(hours=48))
     if start_date:
@@ -53,7 +56,6 @@ def library(
             Job.company.has(Company.name.icontains(term, autoescape=True)),
             Job.skills.any(JobSkill.skill.has(Skill.canonical_name.icontains(term, autoescape=True))),
         ))
-    query = query.where(*market_conditions(location, country, exact=exact_location))
     if paid_only:
         query = query.where(Job.salary_currency == "INR", Job.salary_period == "year",
                             Job.salary_is_predicted.is_(False),
