@@ -35,6 +35,12 @@ function Conversation({ user }) {
     id ? endpoint("assistant/sessions/" + id + "/messages") : null,
   );
   const rows = user ? history.data || [] : guest;
+  const last = rows.at(-1);
+  const suggestions = prompts.map((q) => (
+    <button key={q} onClick={() => send(q)}>
+      {q}
+    </button>
+  ));
   const bottom = useRef(null);
   useEffect(() => {
     if (rows.length || pending)
@@ -95,9 +101,22 @@ function Conversation({ user }) {
       <Header
         title="AI career assistant"
         subtitle={
-          user
-            ? "Answers grounded in career guides and stored market data."
-            : "Explore local evidence as a guest. Sign in to keep conversations."
+          user ? (
+            "Answers grounded in career guides and stored market data."
+          ) : (
+            <>
+              You're chatting as a guest.{" "}
+              <Link
+                className="textlink"
+                to="/login"
+                state={{ from: "/assistant" }}
+              >
+                {status.data?.generation_configured
+                  ? "Sign in for Gemini and saved chats"
+                  : "Sign in to save chats"}
+              </Link>
+            </>
+          )
         }
       >
         <button
@@ -153,24 +172,7 @@ function Conversation({ user }) {
                 </i>
                 <h2>What would you like to explore?</h2>
                 <p>Ask about a role, a skill or your next career step.</p>
-                <div className="pair">
-                  {prompts.map((q) => (
-                    <button key={q} onClick={() => send(q)}>
-                      {q}
-                    </button>
-                  ))}
-                </div>
-                {!user && (
-                  <Link
-                    className="textlink"
-                    to="/login"
-                    state={{ from: "/assistant" }}
-                  >
-                    {status.data?.generation_configured
-                      ? "Sign in for Gemini and personalized skill gaps"
-                      : "Sign in for personal skill gaps"}
-                  </Link>
-                )}
+                <div className="pair">{suggestions}</div>
               </div>
             )}
             {rows.map((r, i) => (
@@ -178,7 +180,10 @@ function Conversation({ user }) {
                 {r.role === "assistant" && (
                   <b>
                     <Sparkles size={15} />
-                    {r.model_name || "Local evidence"}
+                    {r.model_name ||
+                      (r.citations?.length
+                        ? "Local evidence"
+                        : "Career assistant")}
                   </b>
                 )}
                 <div>{r.content}</div>
@@ -197,10 +202,23 @@ function Conversation({ user }) {
                 )}
               </article>
             ))}
+            {!pending &&
+              !draft &&
+              last?.role === "assistant" &&
+              !last.model_name &&
+              !last.citations?.length && (
+                <div
+                  className="chat-suggestions"
+                  aria-label="Suggested questions"
+                  role="group"
+                >
+                  {suggestions}
+                </div>
+              )}
             {pending && (
               <>
                 <article className="bubble user">{pending}</article>
-                <p role="status">Checking sources…</p>
+                <p role="status">Replying…</p>
               </>
             )}
             <div ref={bottom} />

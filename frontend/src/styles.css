@@ -1255,6 +1255,22 @@ details {
   font-size: 13px;
   line-height: 1.5;
 }
+.chat-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 680px;
+}
+.chat-suggestions button {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--green);
+}
+.chat-suggestions button:hover,
 .intro button:hover {
   background: #effaf5;
   border-color: #add9c6;

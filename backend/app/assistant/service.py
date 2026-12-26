@@ -22,6 +22,14 @@ class LLMProtocol(Protocol):
 
 def local_answer(intent, sources, chunks):
     """A deterministic answer can always use local evidence, even without the LLM."""
+    if intent in {"greeting", "help"}:
+        opening = "Hi!" if intent == "greeting" else "I'm your career assistant."
+        return (
+            f"{opening} I can help you explore in-demand skills, build a portfolio, "
+            "or prepare for an interview. What would you like to work on?"
+        )
+    if intent == "thanks":
+        return "You're welcome! Good luck with your next step."
     data = sources[0]["data"] if sources else {}
     if intent == "market_skills" and data:
         entries = "\n".join(f"• {item['skill']} — {item['job_count']} listings" for item in data["skills"][:5])

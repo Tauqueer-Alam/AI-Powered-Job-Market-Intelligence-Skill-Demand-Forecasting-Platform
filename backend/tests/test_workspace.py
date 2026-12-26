@@ -170,6 +170,34 @@ def test_all_read_operations_and_salary_units(workspace):
     assert forecast["observations"] == len(forecast["historical"]) == 1
 
 
+def test_greetings_for_guests_and_signed_in_users(workspace):
+    client, db = workspace
+    root = "/api/v1/assistant"
+    public = root + "/public/messages"
+    for message in ("Hi", "HELLO there!", "Hey 👋", "Good morning", "👋"):
+        reply = client.post(public, json={"content": message}).json()
+        assert reply["intent"] == "greeting"
+        assert reply["answer"].startswith("Hi!")
+        assert reply["model_name"] is None and reply["citations"] == []
+    assert client.post(public, json={"content": "What can you do?"}).json()["intent"] == "help"
+    assert client.post(public, json={"content": "Thanks!"}).json()["intent"] == "thanks"
+
+    auth = account(client)
+    chat_id = client.post(root + "/sessions", headers=auth, json={}).json()["id"]
+    path = f"{root}/sessions/{chat_id}/messages"
+    answer = client.post(path, headers=auth, json={"content": "Hi"}).json()["assistant_message"]
+    assert answer["content"].startswith("Hi!")
+    assert answer["model_name"] is None and answer["citations"] == []
+    history = client.get(path, headers=auth).json()
+    assert [row["content"] for row in history] == ["Hi", answer["content"]]
+
+    seed(db)
+    question = "Hi, which skills are in demand for Python engineers?"
+    market = client.post(public, json={"content": question}).json()
+    assert market["intent"] == "market_skills"
+    assert "4 matching" in market["answer"] and market["citations"]
+
+
 def test_chat_falls_back_to_cited_evidence_and_preserves_history(workspace):
     client, db = workspace
     seed(db)

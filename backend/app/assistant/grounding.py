@@ -13,6 +13,18 @@ from app.services.skill_analysis import build_skill_gap_report
 
 def detect_intent(question: str) -> str:
     text = question.casefold()
+    # Match the entire message so a greeting never hides a question after it.
+    phrase = " ".join(re.findall(r"\w+", text))
+    if re.fullmatch(
+        r"(?:hi+|hey+|hello+|hiya|namaste|good morning|good afternoon|good evening)"
+        r"(?: there| assistant| gemini)?(?: how are you)?",
+        phrase,
+    ) or text.strip() == "👋":
+        return "greeting"
+    if phrase in {"help", "what can you do", "how can you help me", "what can i ask", "who are you"}:
+        return "help"
+    if phrase in {"thanks", "thank you", "thanks a lot", "thank you so much"}:
+        return "thanks"
     for intent, terms in (
         ("role_skill_gap", ("skill gap", "missing skill", "missing for", "target role", "skills do i lack")),
         ("salary", ("salary", "salaries", "pay range", "compensation")),

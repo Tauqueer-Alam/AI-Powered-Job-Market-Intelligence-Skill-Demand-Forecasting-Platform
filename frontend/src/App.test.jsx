@@ -117,6 +117,8 @@ function route(path, method, data) {
     };
   if (path === "assistant/status")
     return { retrieval: "semantic", guide_match: true, generation_configured: true };
+  if (path === "assistant/public/messages" && data.content === "Hi")
+    return { answer: "Hi! How can I help?", model_name: null, citations: [] };
   if (path === "assistant/public/messages")
     return {
       answer: "Local answer",
@@ -290,6 +292,23 @@ test("account protection prevents mismatched password submissions", async () => 
   await ui.click(button("Update password"));
   await screen.findByText(/do not match/);
   expect(requests.some((r) => r.method === "put")).toBe(false);
+});
+test("a guest can follow a greeting with a suggested question and sign in for Gemini", async () => {
+  const ui = start("/assistant");
+  await ui.type(await screen.findByLabelText("Message"), "Hi{enter}");
+  await screen.findByText("Hi! How can I help?");
+  expect(screen.queryByText("Local evidence")).toBeNull();
+  screen.getByRole("group", { name: "Suggested questions" });
+  await ui.click(button("Which skills are in demand?"));
+  await screen.findByText("Local answer");
+  expect(screen.queryByRole("group", { name: "Suggested questions" })).toBeNull();
+  await ui.click(screen.getByRole("link", { name: /Sign in for Gemini/ }));
+  await heading("Welcome back");
+  await ui.type(screen.getByLabelText("Email address"), user.email);
+  await ui.type(screen.getByLabelText("Password"), "sample-password");
+  await ui.click(button("Sign in"));
+  await heading("AI career assistant");
+  await screen.findByText(/Gemini with local fallback/);
 });
 test.each([false, true])(
   "assistant displays citations, signed in = %s",
