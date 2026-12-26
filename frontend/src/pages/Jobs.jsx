@@ -136,6 +136,8 @@ export function Jobs({ savedOnly = false }) {
     [query, update] = useSearchParams();
   const q = query.get("q") || "",
     location = query.get("location") || "",
+    role = query.get("role"),
+    experience = query.get("experience_level"),
     skill = query.get("skill"),
     page = Math.max(1, Number(query.get("page")) || 1);
   const dates = {
@@ -162,6 +164,8 @@ export function Jobs({ savedOnly = false }) {
         : endpoint("jobs/library", {
             q,
             location,
+            role,
+            experience_level: experience,
             skill,
             page,
             page_size: 12,
@@ -193,7 +197,10 @@ export function Jobs({ savedOnly = false }) {
       location === next.get("location") &&
       mode === initialMode &&
       !skill &&
+      !role &&
+      !experience &&
       !dates.start_date &&
+      !dates.end_date &&
       !query.get("exact_location") &&
       page === 1
     ) {
@@ -295,9 +302,15 @@ export function Jobs({ savedOnly = false }) {
         {query.size > 0 && !live && (
           <div className="inline">
             {skill && <b>Skill · {skill}</b>}
-            {dates.start_date && (
+            {role && <span>Role · {role}</span>}
+            {experience && <span>Experience · {experience}</span>}
+            {(dates.start_date || dates.end_date) && (
               <span>
-                {dates.start_date} – {dates.end_date}
+                {dates.start_date && dates.end_date
+                  ? dates.start_date + " – " + dates.end_date
+                  : dates.start_date
+                    ? "From " + dates.start_date
+                    : "Through " + dates.end_date}
               </span>
             )}
             <button

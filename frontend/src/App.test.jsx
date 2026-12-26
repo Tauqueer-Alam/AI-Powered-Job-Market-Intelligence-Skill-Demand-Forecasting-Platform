@@ -118,12 +118,27 @@ function route(path, method, data, url) {
       ],
     };
   }
-  if (path === "analytics/skills" || path === "analytics/programming-languages")
+  if (
+    path === "analytics/skills" ||
+    path === "analytics/programming-languages"
+  ) {
+    const params = new URL(url, "https://test.local").searchParams;
+    const skill =
+      params.get("category") === "Soft Skills" ? "Communication" : "Python";
     return {
       metadata,
-      distribution: [{ skill: "Python", job_count: 3 }],
+      distribution: [
+        { skill, job_count: 3 },
+        ...(params.get("include_all") === "true"
+          ? Array.from({ length: 55 }, (_, i) => ({
+              skill: "Tool " + (i + 1),
+              job_count: 1,
+            }))
+          : []),
+      ],
       jobs_with_skill_data: 3,
     };
+  }
   if (path === "analytics/locations")
     return { metadata, distribution: [{ label: "Leeds", count: 3 }] };
   if (path === "analytics/salaries")
@@ -404,6 +419,65 @@ test("weekly growth shows the matched dates even when the archive updated later"
   expect(card.textContent).toContain("2 Greenhouse boards");
   await ui.click(card);
   await screen.findByText(/Openings went from 10 to 9/);
+});
+test("home defaults to technical skills and changes ranking with the category", async () => {
+  const ui = start("/");
+  await screen.findByRole("link", { name: "Python 75%" });
+  const latest = () =>
+    new URL(
+      requests.filter((r) => r.url.includes("analytics/skills?")).at(-1).url,
+      "https://test.local",
+    ).searchParams;
+  expect(button("Technical").getAttribute("aria-pressed")).toBe("true");
+  expect(latest().get("category")).toBe("Technical Skills");
+  expect(latest().get("limit")).toBe("5");
+  await ui.click(button("Soft skills"));
+  await screen.findByRole("link", { name: "Communication 75%" });
+  expect(
+    screen
+      .getByRole("link", { name: /Top skill Communication/ })
+      .getAttribute("href"),
+  ).toBe("/jobs?skill=Communication");
+  await ui.click(button("All"));
+  await screen.findByRole("link", { name: "Python 75%" });
+  expect(latest().has("category")).toBe(false);
+});
+test("skill filters reach the full list and the linked job search", async () => {
+  const ui = start("/");
+  await ui.click(button("Skill filters"));
+  await ui.type(screen.getByLabelText("Role"), "Engineer");
+  await ui.type(screen.getByLabelText("Location"), "Bengaluru");
+  await ui.type(screen.getByLabelText("Posted from"), "2026-12-01");
+  await ui.type(screen.getByLabelText("Posted to"), "2026-11-29");
+  await ui.click(button("Apply filters"));
+  await screen.findByText(/Choose an end date/);
+  await ui.clear(screen.getByLabelText("Posted to"));
+  await ui.type(screen.getByLabelText("Posted to"), "2026-12-03");
+  await ui.click(button("Apply filters"));
+  await screen.findByText(/Engineer · Bengaluru/);
+  const more = screen
+    .getAllByRole("link", { name: "View all" })
+    .find((link) => link.getAttribute("href").startsWith("/analytics/skills"));
+  await ui.click(more);
+  await heading("Skill demand");
+  expect(screen.getByLabelText("Job title").value).toBe("Engineer");
+  expect(screen.getByLabelText("Location").value).toBe("Bengaluru");
+  expect(screen.getByLabelText("From").value).toBe("2026-12-01");
+  expect(screen.getByLabelText("To").value).toBe("2026-12-03");
+  await ui.click(await screen.findByText("Tool 55"));
+  await heading("Job explorer");
+  await screen.findByText(job.title);
+  const library = requests
+    .filter((r) => r.url.includes("jobs/library?"))
+    .at(-1);
+  const params = new URL(library.url, "https://test.local").searchParams;
+  expect(Object.fromEntries(params)).toMatchObject({
+    role: "Engineer",
+    location: "Bengaluru",
+    skill: "Tool 55",
+    start_date: "2026-12-01",
+    end_date: "2026-12-03",
+  });
 });
 test("home preserves posting dates for salaries and skill links", async () => {
   const ui = start("/");

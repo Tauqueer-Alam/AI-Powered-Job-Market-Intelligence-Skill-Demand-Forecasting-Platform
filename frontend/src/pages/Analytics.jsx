@@ -14,14 +14,19 @@ import {
   endpoint,
 } from "../components/Shared";
 import { Bars, Chart } from "../components/Charts";
+import { skillGroups } from "../components/SkillFilters";
 export function Analytics({ kind }) {
-  const [params] = useSearchParams();
-  const [filters, set] = useState(() => ({
-      start_date: params.get("start_date"),
-      end_date: params.get("end_date"),
-    })),
-    [category, change] = useState("skills");
-  const path = { skills: category, locations: "locations", salary: "salaries" }[
+  const [params, setParams] = useSearchParams();
+  const [error, setError] = useState("");
+  const filters = {
+    start_date: params.get("start_date"),
+    end_date: params.get("end_date"),
+    role: params.get("role"),
+    location: params.get("location"),
+    experience_level: params.get("experience_level"),
+  };
+  const category = params.get("category") || "";
+  const path = { skills: "skills", locations: "locations", salary: "salaries" }[
     kind
   ];
   const title = {
@@ -30,9 +35,16 @@ export function Analytics({ kind }) {
     locations: "Locations",
   }[kind];
   const result = useData(
-    endpoint("analytics/" + path, { ...filters, limit: 50 }),
+    endpoint("analytics/" + path, {
+      ...filters,
+      ...(kind === "skills" ? { category, include_all: true } : { limit: 50 }),
+    }),
   );
   const [showAll, expand] = useState(false);
+  function update(values) {
+    setError("");
+    setParams(Object.fromEntries(Object.entries(values).filter(([, v]) => v)));
+  }
   return (
     <>
       <Header
@@ -41,11 +53,26 @@ export function Analytics({ kind }) {
       />
       <Panel>
         <form
+          key={JSON.stringify(filters)}
           className="filters"
-          onReset={() => set({})}
+          onReset={() => update({})}
           onSubmit={(e) => {
             e.preventDefault();
-            set(Object.fromEntries(new FormData(e.currentTarget)));
+            const values = Object.fromEntries(new FormData(e.currentTarget));
+            if (
+              values.start_date &&
+              values.end_date &&
+              values.start_date > values.end_date
+            ) {
+              setError("Choose an end date on or after the start date.");
+              return;
+            }
+            update({
+              ...values,
+              role: values.role.trim(),
+              location: values.location.trim(),
+              category,
+            });
           }}
         >
           <input
@@ -53,14 +80,20 @@ export function Analytics({ kind }) {
             placeholder="Job title"
             aria-label="Job title"
             maxLength={200}
+            defaultValue={filters.role || ""}
           />
           <input
             name="location"
             placeholder="Location"
             aria-label="Location"
             maxLength={160}
+            defaultValue={filters.location || ""}
           />
-          <select name="experience_level" aria-label="Experience level">
+          <select
+            name="experience_level"
+            aria-label="Experience level"
+            defaultValue={filters.experience_level || ""}
+          >
             <option value="">All levels</option>
             {["entry", "mid", "senior", "lead", "executive", "unspecified"].map(
               (v) => (
@@ -89,18 +122,24 @@ export function Analytics({ kind }) {
             Reset
           </button>
         </form>
+        <Notice error={error} />
       </Panel>
       <Panel
         title={title}
+        className={kind === "skills" ? "skill-results" : ""}
         action={
           kind === "skills" && (
             <select
               aria-label="Skill category"
               value={category}
-              onChange={(e) => change(e.target.value)}
+              onChange={(e) => update({ ...filters, category: e.target.value })}
             >
-              <option value="skills">All skills</option>
-              <option value="programming-languages">
+              {skillGroups.map(({ value }) => (
+                <option key={value} value={value}>
+                  {value || "All skills"}
+                </option>
+              ))}
+              <option value="Programming Languages">
                 Programming languages
               </option>
             </select>
@@ -124,19 +163,21 @@ export function Analytics({ kind }) {
                 <>
                   {kind === "skills" && (
                     <p>
-                      {d.jobs_with_skill_data} listings have skill mentions.
-                      Some are based on titles or excerpts.
+                      {count(d.distribution.length)} skills ranked by listing
+                      count. Each listing counts once per skill. Some mentions
+                      come from titles or excerpts.
                     </p>
                   )}
                   <Bars
-                    params={{
-                      start_date: filters.start_date,
-                      end_date: filters.end_date,
-                    }}
+                    params={filters}
                     locations={kind === "locations"}
-                    items={d.distribution.slice(0, showAll ? 50 : 12)}
+                    items={
+                      kind === "skills" || showAll
+                        ? d.distribution
+                        : d.distribution.slice(0, 12)
+                    }
                   />
-                  {d.distribution.length > 12 && (
+                  {kind === "locations" && d.distribution.length > 12 && (
                     <button
                       className="textlink"
                       onClick={() => expand(!showAll)}

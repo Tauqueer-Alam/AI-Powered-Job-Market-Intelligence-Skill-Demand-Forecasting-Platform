@@ -4,7 +4,8 @@
 
 | Check | Observed result |
 | --- | --- |
-| Automated checks | 126 backend tests and 32 frontend tests passed. Vite built the production bundle. The backend run emitted 30 warnings. |
+| Automated checks | 127 backend tests and 34 frontend tests passed. Vite built the production bundle. The backend run emitted 30 warnings. |
+| Skill demand | Checked Technical, All and Soft skills against 2,028 listings. Filtering for Engineer in Bengaluru from 1 to 25 December 2026 returned 56 listings and 54 distinct skills. The leading technical skill opened the same 38 listings counted by the ranking. Reset showed all 72 skills. |
 | Job trends | Checked bar and line views, company comparisons, partial periods, gaps, keyboard navigation, tooltips and CSV export. The chart used the same monthly totals in both views. |
 | Public deployment | The Vercel web app reached the Docker service on Render and the Neon schema at `3192c1d778b9`. Desktop and phone layouts showed real market counts, skills and pay. |
 | [First daily collection](https://github.com/Tauqueer-Alam/AI-Powered-Job-Market-Intelligence-Skill-Demand-Forecasting-Platform/actions/runs/51951909656) | The manual run of the scheduled workflow checked 692 Greenhouse postings on 30 employer boards and 240 Youth4work postings. Render accepted all 932 records and stored 30 board observations. |

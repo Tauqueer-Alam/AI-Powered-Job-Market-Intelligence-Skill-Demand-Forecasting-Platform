@@ -807,6 +807,13 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.skill-results .bar {
+  grid-template-columns: minmax(0, 1.5fr) minmax(48px, 1fr) 44px;
+}
+.skill-results .bar span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .bar svg:last-child {
   margin-left: auto;
   display: none;

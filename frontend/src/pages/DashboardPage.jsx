@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Bars, Sparkline } from "../components/Charts";
+import SkillFilters from "../components/SkillFilters";
 import { PostingTrends, postingWindow } from "../components/PostingTrends";
 import {
   sourceName,
@@ -95,6 +96,8 @@ export default function DashboardPage() {
     [chartChoices, setChartChoices] = useState({}),
     [selectedSource, setSource] = useState(null),
     [growthInfo, showGrowth] = useState(false),
+    [skillCategory, setSkillCategory] = useState("Technical Skills"),
+    [skillFilters, setSkillFilters] = useState({}),
     [range, select] = useState(0);
   const { sources } = useSaved();
   const anchor = sources.data?.last_successful_sync;
@@ -116,7 +119,14 @@ export default function DashboardPage() {
       include_sources: true,
     }),
   );
-  const skills = useData(endpoint("analytics/skills", { ...params, limit: 5 }));
+  const skillParams = { ...params, ...skillFilters };
+  const skills = useData(
+    endpoint("analytics/skills", {
+      ...skillParams,
+      category: skillCategory,
+      limit: 5,
+    }),
+  );
   const locations = useData(
     endpoint("analytics/locations", { ...params, limit: 5 }),
   );
@@ -197,7 +207,10 @@ export default function DashboardPage() {
           <select
             aria-label="Posting date range"
             value={range}
-            onChange={(e) => select(Number(e.target.value))}
+            onChange={(e) => {
+              select(Number(e.target.value));
+              setSkillFilters(({ role, location }) => ({ role, location }));
+            }}
           >
             <option value={0}>All time</option>
             {[30, 90, 6, 365].map((n) => (
@@ -250,8 +263,8 @@ export default function DashboardPage() {
           className="metric top-skill"
           to={
             topSkill
-              ? withParams("/jobs", { ...params, skill: topSkill.skill })
-              : withParams("/analytics/skills", params)
+              ? withParams("/jobs", { ...skillParams, skill: topSkill.skill })
+              : withParams("/analytics/skills", skillParams)
           }
         >
           <span className="metric-head">
@@ -426,16 +439,25 @@ export default function DashboardPage() {
               Top demanded skills
             </>
           }
-          action={<More to={withParams("/analytics/skills", params)} />}
+          action={<More to={withParams("/analytics/skills", skillParams)} />}
         >
+          <SkillFilters
+            key={range}
+            category={skillCategory}
+            onCategory={setSkillCategory}
+            filters={skillParams}
+            dates={params}
+            onApply={setSkillFilters}
+          />
           <State query={skills}>
             {(s) => (
               <>
-                <p className="muted">
-                  Share of {count(s.metadata.sample_size)} listings
+                <p className="skill-sample" aria-live="polite">
+                  Share of {count(s.metadata.sample_size)} matching{" "}
+                  {s.metadata.sample_size === 1 ? "listing" : "listings"}
                 </p>
                 <Bars
-                  params={params}
+                  params={skillParams}
                   items={s.distribution}
                   total={s.metadata.sample_size}
                 />
