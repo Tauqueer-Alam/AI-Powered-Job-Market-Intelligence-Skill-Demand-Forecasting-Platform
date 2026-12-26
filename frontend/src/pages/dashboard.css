@@ -122,6 +122,7 @@
   min-height: 130px;
 }
 .insights .trends {
+  --company-tone: #8065dc;
   min-height: 290px;
 }
 .insights .segmented button {
@@ -135,10 +136,49 @@
   flex: 1;
   min-width: 105px;
 }
-.trends .legend button {
-  width: 100%;
-  font-size: 11px;
-  margin-top: 3px;
+.trend-options {
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+}
+.trend-options .compare-companies {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 28px;
+  font-size: 11.5px;
+}
+.chart-switch {
+  margin-left: auto;
+}
+.chart-switch button {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.chart-switch button[aria-pressed="true"] {
+  color: var(--green);
+}
+.posting-key {
+  display: flex;
+  justify-content: center;
+  gap: 17px;
+  margin-top: 9px;
+  font-size: 11.5px;
+  color: var(--sub);
+}
+.posting-key span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  background: var(--tone);
+  border-radius: 50%;
+}
+.posting-key span + span::before {
+  background: var(--company-tone);
+  border-radius: 1px;
+  transform: rotate(45deg);
 }
 .trends .legend select:first-child {
   flex: 1.25;
@@ -181,29 +221,71 @@
 .posting-period {
   position: relative;
   flex: 1;
+  min-width: 0;
   display: flex;
   gap: 1px;
   align-items: end;
   justify-content: center;
   cursor: crosshair;
 }
-.posting-period > i {
+.bar-mode .posting-period > i {
   width: min(59%, 31px);
   border-radius: 4px 4px 0 0;
   background: var(--tone);
 }
-.posting-period.partial > i {
+.bar-mode .posting-period.partial > i {
   background-image: repeating-linear-gradient(
     -45deg,
     #ffffff90 0 3px,
     transparent 3px 6px
   );
 }
-.posting-period > i.compare-bar {
-  background-color: #8872e9;
+.bar-mode .posting-period > i.company-mark {
+  background-color: var(--company-tone);
 }
-.posting-period:has(.compare-bar) > i {
+.bar-mode .posting-period:has(.company-mark) > i {
   width: 36%;
+}
+.posting-line {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  overflow: visible;
+  color: var(--tone);
+  pointer-events: none;
+}
+.posting-line.company-line {
+  color: var(--company-tone);
+}
+.line-mode .posting-period > i {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, 50%);
+  color: var(--tone);
+  background: currentColor;
+  border: 1.5px solid white;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.line-mode .posting-period > .company-mark {
+  color: var(--company-tone);
+  transform: translate(-50%, 50%) rotate(45deg);
+  border-radius: 1px;
+  width: 7px;
+  height: 7px;
+}
+.line-mode .posting-period.partial > i {
+  background: white;
+  border: 2px solid currentColor;
+}
+.line-mode .posting-period > b {
+  padding-bottom: 7px;
+}
+.line-mode .posting-period:is(:hover, :focus) > i {
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 19%, transparent);
 }
 .posting-period > b {
   position: absolute;
@@ -223,7 +305,8 @@
   pointer-events: none;
   top: -14px;
 }
-.posting-period:is(:hover, :focus) .tooltip {
+.posting-period:hover .tooltip,
+.posting-plot:not(:has(.posting-period:hover)) .posting-period:focus .tooltip {
   display: block;
 }
 .no-point {
@@ -592,6 +675,9 @@
   }
 }
 @container (max-width: 325px) {
+  .chart-switch svg {
+    display: none;
+  }
   .dashboard .metric {
     padding-inline: 8px;
   }

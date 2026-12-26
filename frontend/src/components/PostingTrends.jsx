@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { count, Empty, formatDate, sourceName } from "./Shared";
 
 const iso = (day) => day.toISOString().slice(0, 10);
@@ -57,23 +58,99 @@ function periodTitle(row, interval) {
     : formatDate(row.first, false) + " – " + formatDate(row.last);
 }
 
+function TrendLine({ rows, field, ceiling, secondary = false }) {
+  const gradient = useId();
+  const step = 100 / rows.length;
+  const segments = [];
+  // Align each endpoint with the centre of its calendar slot. A missing
+  // observation breaks both the stroke and the shading on either side.
+  for (let i = 1; i < rows.length; i++) {
+    const previous = rows[i - 1],
+      current = rows[i];
+    if (previous[field] == null || current[field] == null) continue;
+    segments.push({
+      x1: (i - 0.5) * step,
+      x2: (i + 0.5) * step,
+      y1: 100 - (previous[field] * 100) / ceiling,
+      y2: 100 - (current[field] * 100) / ceiling,
+      partial: previous.partial || current.partial,
+    });
+  }
+  return (
+    <svg
+      className={"posting-line" + (secondary ? " company-line" : "")}
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      {!secondary && (
+        <>
+          <defs>
+            <linearGradient
+              id={gradient}
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              x2="0"
+              y1="0"
+              y2="100"
+            >
+              <stop stopColor="currentColor" stopOpacity=".22" />
+              <stop offset="1" stopColor="currentColor" stopOpacity=".015" />
+            </linearGradient>
+          </defs>
+          <path
+            fill={"url(#" + gradient + ")"}
+            d={segments
+              .map(
+                ({ x1, x2, y1, y2 }) =>
+                  `M${x1} ${y1} L${x2} ${y2} V100 H${x1} Z`,
+              )
+              .join(" ")}
+          />
+        </>
+      )}
+      {segments.map(({ partial, ...coords }) => (
+        <line
+          key={coords.x1}
+          {...coords}
+          stroke="currentColor"
+          strokeWidth={secondary ? 2 : 2.5}
+          strokeLinecap="round"
+          strokeDasharray={partial ? "4 5" : undefined}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+    </svg>
+  );
+}
+
 export function PostingTrends({
   rows,
   interval,
   field,
   label,
+  chartType = "bar",
   comparison,
   through,
   feeds,
   source,
 }) {
-  if (!rows.some((row) => row.count != null))
+  if (!rows.some((row) => row[field] != null))
     return <Empty>No dated listings in this window.</Empty>;
-  const peak = Math.max(1, ...rows.map((row) => row[field] ?? 0));
+  const line = chartType === "line";
+  const peak = Math.max(
+    1,
+    ...rows.map((row) =>
+      Math.max(row[field] ?? 0, comparison ? (row.companies ?? 0) : 0),
+    ),
+  );
   const unit = 10 ** Math.floor(Math.log10(peak));
   const ceiling = Math.max(2, Math.ceil(peak / unit) * unit);
-  const partial = rows.some((r) => r.partial);
-  const gap = rows.some((r) => r.count == null);
+  const partial = rows.some((r) => r.partial && r[field] != null);
+  const gap = rows.some((r) => r[field] == null);
+  const position = (value) => ({
+    [line ? "bottom" : "height"]: (100 * value) / ceiling + "%",
+  });
   const ticks = new Set(
     Array.from({ length: 6 }, (_, i) =>
       Math.round((i * (rows.length - 1)) / 5),
@@ -86,8 +163,14 @@ export function PostingTrends({
   const width = { daily: "days", weekly: "weeks", monthly: "months" }[interval];
   return (
     <>
+      {comparison && (
+        <div className="posting-key">
+          <span>Job listings</span>
+          <span>Companies</span>
+        </div>
+      )}
       <div
-        className="posting-plot"
+        className={"posting-plot " + chartType + "-mode"}
         role="group"
         aria-label={label + " by posting period"}
       >
@@ -96,6 +179,15 @@ export function PostingTrends({
           <span>{ceiling % 2 ? "" : count(ceiling / 2)}</span>
           <span>0</span>
         </div>
+        {line && <TrendLine rows={rows} field={field} ceiling={ceiling} />}
+        {line && comparison && (
+          <TrendLine
+            rows={rows}
+            field="companies"
+            ceiling={ceiling}
+            secondary
+          />
+        )}
         {rows.map((row, i) => {
           const title = periodTitle(row, interval);
           const value = row[field];
@@ -119,8 +211,9 @@ export function PostingTrends({
           const notes = [
             text,
             comparison &&
-              row.count != null &&
-              count(row.companies) + " companies",
+              row.companies != null &&
+              count(row.companies) +
+                (row.companies === 1 ? " company" : " companies"),
             ...parts,
             row.partial && "Partial period",
           ].filter(Boolean);
@@ -139,15 +232,14 @@ export function PostingTrends({
                 if (e.key === "Escape") e.currentTarget.blur();
               }}
             >
-              {value == null ? (
-                <span className="no-point">—</span>
-              ) : (
+              {value == null && !line && <span className="no-point">—</span>}
+              {value != null && (
                 <>
-                  <i style={{ height: (100 * value) / ceiling + "%" }} />
-                  {comparison && (
+                  <i style={position(value)} />
+                  {comparison && row.companies != null && (
                     <i
-                      className="compare-bar"
-                      style={{ height: (100 * row.companies) / ceiling + "%" }}
+                      className="company-mark"
+                      style={position(row.companies)}
                     />
                   )}
                   {rows.length <= 6 && (
@@ -181,8 +273,14 @@ export function PostingTrends({
       <small className="footnote">
         {rows.length} calendar {width}
         {through && " · Through " + formatDate(through)}
-        {partial && " · Stripes show partial periods"}
-        {gap && " · Dashes mark missing observations"}
+        {partial &&
+          (line
+            ? " · Dashed lines and open markers show partial periods"
+            : " · Stripes show partial periods")}
+        {gap &&
+          (line
+            ? " · Gaps show missing observations"
+            : " · Dashes mark missing observations")}
       </small>
       {clustered &&
         (!source || source === clustered.source) &&
@@ -200,7 +298,7 @@ export function PostingTrends({
         <p>
           {source === "greenhouse" &&
             "Greenhouse reports each employer’s first publication date. "}
-          Each bar groups archived listings by the date the source supplied.
+          The chart groups archived listings by the date the source supplied.
           Employers can close a listing after we collect it.
           {clustered &&
             source &&

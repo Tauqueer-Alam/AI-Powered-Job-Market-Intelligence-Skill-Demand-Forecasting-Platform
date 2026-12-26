@@ -6,7 +6,7 @@ import { StrictMode } from "react";
 import App from "./App";
 import { api, setAccessToken } from "./api/client";
 import { safeUrl } from "./components/Shared";
-import { postingWindow } from "./components/PostingTrends";
+import { PostingTrends, postingWindow } from "./components/PostingTrends";
 
 const job = {
   id: "abc",
@@ -290,6 +290,79 @@ test("job trends show original publication dates and keep the unmodified total a
   await ui.selectOptions(selector, "youth4work");
   await screen.findByRole("group", { name: /Nov 2026, Job listings · 3/ });
   expect(button("Job listings 4")).toBeTruthy();
+});
+test("trends switch chart type locally and remember interval and comparison choices", async () => {
+  const ui = start("/");
+  await screen.findByRole("group", { name: /Nov 2026, Job listings · 1/ });
+  const trendRequests = () =>
+    requests.filter((r) => r.url.includes("analytics/trends")).length;
+  const initialRequests = trendRequests();
+  expect(button("Bar chart").getAttribute("aria-pressed")).toBe("true");
+  await ui.click(button("Compare companies"));
+  expect(button("Line chart").getAttribute("aria-pressed")).toBe("true");
+  expect(document.querySelectorAll(".posting-line")).toHaveLength(2);
+  await ui.click(button("Bar chart"));
+  expect(document.querySelector(".bar-mode .company-mark")).toBeTruthy();
+  await ui.click(button("Compare companies"));
+  await ui.click(button("Line chart"));
+  expect(document.querySelectorAll(".posting-line")).toHaveLength(1);
+  expect(trendRequests()).toBe(initialRequests);
+  await ui.click(button("daily"));
+  await screen.findByText(/calendar days/);
+  expect(button("Line chart").getAttribute("aria-pressed")).toBe("true");
+  await ui.click(button("Bar chart"));
+  await ui.click(button("weekly"));
+  await screen.findByText(/calendar weeks/);
+  expect(button("Line chart").getAttribute("aria-pressed")).toBe("true");
+  await ui.click(button("daily"));
+  await screen.findByText(/calendar days/);
+  expect(button("Bar chart").getAttribute("aria-pressed")).toBe("true");
+});
+test("both lines break at gaps, show zero and dash only the partial segment", async () => {
+  const rows = postingWindow(
+    [
+      { period: "2026-01", count: 4, companies: 2 },
+      { period: "2026-03", count: 5, companies: 3 },
+      { period: "2026-04", count: 6, companies: 4 },
+      { period: "2026-05", count: 3, companies: 0 },
+    ],
+    "monthly",
+    "2026-01-01",
+    "2026-05-15",
+  );
+  const { container } = render(
+    <PostingTrends
+      rows={rows}
+      field="count"
+      label="Job listings"
+      chartType="line"
+      interval="monthly"
+      feeds={[]}
+      comparison
+    />,
+  );
+  const series = container.querySelectorAll(".posting-line");
+  expect(series).toHaveLength(2);
+  for (const svg of series) {
+    const segments = svg.querySelectorAll("line");
+    expect(segments).toHaveLength(2);
+    expect(segments[0].getAttribute("x1")).toBe("50");
+    expect(segments[0].hasAttribute("stroke-dasharray")).toBe(false);
+    expect(segments[1].hasAttribute("stroke-dasharray")).toBe(true);
+  }
+  const gap = screen.getByRole("group", {
+    name: /Feb 2026, No recorded listings/,
+  });
+  gap.focus();
+  await userEvent.setup().keyboard("{ArrowRight}");
+  expect(document.activeElement.getAttribute("aria-label")).toContain(
+    "Mar 2026, Job listings · 5, 3 companies",
+  );
+  expect(
+    screen.getByRole("group", {
+      name: /May 2026, Job listings · 3, 0 companies, Partial period/,
+    }),
+  ).toBeTruthy();
 });
 test("the chart keeps calendar gaps and marks partial periods across month and year boundaries", () => {
   const rows = postingWindow(

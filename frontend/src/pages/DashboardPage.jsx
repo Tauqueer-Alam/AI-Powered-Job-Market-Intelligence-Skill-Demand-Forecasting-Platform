@@ -9,6 +9,8 @@ import {
   TrendingUp,
   TrendingDown,
   Minus,
+  ChartColumn,
+  ChartLine,
   ChartSpline,
   Info,
   CalendarDays,
@@ -90,6 +92,7 @@ export default function DashboardPage() {
   const [interval, change] = useState("monthly"),
     [field, choose] = useState("count"),
     [compare, setCompare] = useState(false),
+    [chartChoices, setChartChoices] = useState({}),
     [selectedSource, setSource] = useState(null),
     [growthInfo, showGrowth] = useState(false),
     [range, select] = useState(0);
@@ -138,6 +141,11 @@ export default function DashboardPage() {
     .filter(Boolean)
     .sort()[0];
   const shown = postingWindow(rows, interval, params.start_date, through);
+  const comparing = compare && field === "count";
+  const chartKey = comparing ? interval + "-comparison" : interval;
+  const chartType =
+    chartChoices[chartKey] ??
+    (comparing || interval !== "monthly" ? "line" : "bar");
   const topSkill = skills.data?.distribution[0];
   const growth = data?.job_growth_percent;
   const [GrowthIcon, growthTone] =
@@ -357,14 +365,42 @@ export default function DashboardPage() {
                 </option>
               ))}
             </select>
-            {field === "count" && (
-              <button
-                onClick={() => setCompare(!compare)}
-                aria-pressed={compare}
+            <div className="trend-options">
+              {field === "count" && (
+                <button
+                  className="compare-companies"
+                  onClick={() => setCompare(!compare)}
+                  aria-pressed={compare}
+                >
+                  <i>{compare && <Check size={10} />}</i>Compare companies
+                </button>
+              )}
+              <div
+                className="segmented chart-switch"
+                role="group"
+                aria-label="Chart type"
               >
-                <i>{compare && <Check size={10} />}</i>Compare companies
-              </button>
-            )}
+                {[
+                  ["bar", "Bar", ChartColumn],
+                  ["line", "Line", ChartLine],
+                ].map(([type, name, Icon]) => (
+                  <button
+                    key={type}
+                    aria-label={name + " chart"}
+                    aria-pressed={chartType === type}
+                    onClick={() =>
+                      setChartChoices((choices) => ({
+                        ...choices,
+                        [chartKey]: type,
+                      }))
+                    }
+                  >
+                    <Icon size={14} aria-hidden="true" />
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
           <State query={trends}>
             {() => (
@@ -373,7 +409,8 @@ export default function DashboardPage() {
                 interval={interval}
                 field={field}
                 label={label}
-                comparison={compare && field === "count"}
+                chartType={chartType}
+                comparison={comparing}
                 source={source}
                 feeds={feeds}
                 through={through}
