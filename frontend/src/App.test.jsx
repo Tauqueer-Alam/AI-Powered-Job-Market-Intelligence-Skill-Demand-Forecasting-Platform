@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { StrictMode } from "react";
 import App from "./App";
+import { matchResume } from "./components/Resume";
 import { api, setAccessToken } from "./api/client";
 import { safeUrl } from "./components/Shared";
 import { PostingTrends, postingWindow } from "./components/PostingTrends";
@@ -65,6 +66,9 @@ function route(path, method, data, url) {
   if (path === "analytics/data-sources")
     return {
       unique_jobs: 4,
+      total_collected_jobs: 4,
+      indexed_jobs: 2,
+      providers: [{ provider: "greenhouse", collected_jobs: 4 }],
       live_search: liveSearch,
       last_successful_sync: "2026-12-03",
       jobs_with_extracted_skills: 3,
@@ -109,7 +113,7 @@ function route(path, method, data, url) {
           breakdown: [point(1)],
         },
         {
-          source: "youth4work",
+          source: "ashby",
           dated_count: 3,
           peak_date: "2026-11-09",
           peak_count: 3,
@@ -179,18 +183,34 @@ function route(path, method, data, url) {
     return {
       skill: path.endsWith("/1") ? "Python" : "Java",
       status: "insufficient_history",
-      historical: [{ period: "2026-11-01", observed_job_count: 6 }],
+      historical: [
+        {
+          period: "2026-11-01",
+          observed_job_count: 6,
+          total_postings: 24,
+          share_percent: 25,
+        },
+      ],
       forecast: [],
       required_observations: 24,
     };
-  if (path === "skills/gap")
+  if (path === "analytics/salaries/compare")
+    return [{ label: "Engineer", median: 600000, listings: 3 }];
+  if (path === "analytics/emerging-skills")
+    return {
+      status: "insufficient_history",
+      distribution: [],
+      current_sample_size: 4,
+      previous_sample_size: 0,
+    };
+  if (path === "skills/gap" || path === "skills/gap/preview")
     return {
       target_role: "Engineer",
       role_job_sample_size: 4,
       role_skill_sample_size: 3,
       matched_skills: ["SQL"],
       missing_skills: [
-        { skill: "Python", priority: "high", demand_share: 0.5 },
+        { skill: "Python", priority: "high", demand_share: 0.5, job_count: 2 },
       ],
       status: "ok",
     };
@@ -296,13 +316,13 @@ test("job trends show original publication dates and keep the unmodified total a
     true,
   );
   await ui.click(screen.getByText("Why Greenhouse?"));
-  await screen.findByText(/3 of 3 Youth4work listings share 9 Nov 2026/);
+  await screen.findByText(/3 of 3 Ashby listings share 9 Nov 2026/);
   await ui.selectOptions(selector, "");
   await screen.findByRole("group", {
-    name: /Nov 2026, Job listings · 4, Greenhouse · 1, Youth4work · 3/,
+    name: /Nov 2026, Job listings · 4, Greenhouse · 1, Ashby · 3/,
   });
-  await screen.findByText(/3 Youth4work listings share 9 Nov 2026/);
-  await ui.selectOptions(selector, "youth4work");
+  await screen.findByText(/3 Ashby listings share 9 Nov 2026/);
+  await ui.selectOptions(selector, "ashby");
   await screen.findByRole("group", { name: /Nov 2026, Job listings · 3/ });
   expect(button("Job listings 4")).toBeTruthy();
 });
@@ -503,7 +523,7 @@ test("home compares estimates separately and carries selections into Forecasts",
     name: "Forecast skill mentions",
   });
   expect(graph.textContent).toContain("SQL · 9");
-  expect(graph.textContent).not.toContain("Python · 6");
+  expect(graph.textContent).not.toContain("Python · 25%");
   await ui.selectOptions(screen.getByLabelText("Demand skill 1"), "2");
   expect(screen.getByLabelText("Demand skill 2").value).toBe("1");
   await ui.selectOptions(screen.getByLabelText("Demand frequency"), "weekly");
@@ -518,12 +538,10 @@ test("home labels historical data when neither skill has a forecast", async () =
   const graph = await screen.findByRole("group", {
     name: "Observed skill mentions",
   });
-  expect(graph.textContent).toContain("Java · 6");
-  expect(graph.textContent).toContain("Python · 6");
+  expect(graph.textContent).toContain("Java · 25%");
+  expect(graph.textContent).toContain("Python · 25%");
   await screen.findByText(/Forecasts need 24 consecutive months/);
-  await screen.findByText(
-    /3 Youth4work postings in the archive share 9 Nov 2026/,
-  );
+  await screen.findByText(/3 Ashby postings in this sample share 9 Nov 2026/);
 });
 test.each([false, true])(
   "home chat sends a question, signed in = %s",
@@ -764,4 +782,74 @@ test("failed requests are recoverable", async () => {
   await screen.findByText("Unavailable");
   await ui.click(button("Retry"));
   await screen.findByText(job.title);
+});
+
+test("résumé matching recognizes aliases and does not confuse JavaScript with Java", () => {
+  expect(
+    matchResume("JavaScript, AWS, C++.", [
+      { skill: "Java", aliases: ["Java"] },
+      { skill: "JavaScript", aliases: ["JavaScript"] },
+      { skill: "Amazon Web Services", aliases: ["AWS"] },
+      { skill: "C++", aliases: ["C++"] },
+    ]),
+  ).toEqual(["JavaScript", "Amazon Web Services", "C++"]);
+});
+test("guest skill comparison does not request a saved profile", async () => {
+  const ui = start("/skill-gap");
+  await ui.type(await screen.findByLabelText("Target role"), "Engineer");
+  await ui.type(screen.getByLabelText(/Existing skills/), "SQL");
+  await ui.click(button("Compare skills"));
+  await screen.findByText("50% skill match");
+  expect(requests.some((r) => r.url.endsWith("auth/me/profile"))).toBe(false);
+  expect(requests.some((r) => r.url.endsWith("skills/gap/preview"))).toBe(true);
+});
+test("skills wait for comparable periods before displaying growth", async () => {
+  const ui = start("/");
+  await ui.selectOptions(
+    await screen.findByLabelText("Skill ranking"),
+    "growth",
+  );
+  await screen.findByText(/Waiting for two equal/);
+  await ui.selectOptions(
+    screen.getByLabelText("Detailed skill category"),
+    "Cybersecurity",
+  );
+  expect(requests.some((r) => r.url.includes("category=Cybersecurity"))).toBe(
+    true,
+  );
+});
+test("forecast shows a skill share and denominator", async () => {
+  const ui = start("/forecast");
+  await screen.findByText("6 of 24 postings");
+  expect(screen.getByText("25%")).toBeTruthy();
+  await ui.selectOptions(
+    screen.getByLabelText("Measure"),
+    "observed_job_count",
+  );
+  expect(screen.getByText("6")).toBeTruthy();
+});
+test("explorer sends structured filters alongside natural search", async () => {
+  const ui = start("/jobs");
+  await ui.click(await screen.findByText("More filters"));
+  await ui.type(
+    screen.getByLabelText("Role, company or skill"),
+    "Python developer jobs in Gurugram",
+  );
+  await ui.selectOptions(screen.getByLabelText("Experience"), "entry");
+  await ui.selectOptions(screen.getByLabelText("Job type"), "full-time");
+  await ui.selectOptions(screen.getByLabelText("Work mode"), "hybrid");
+  await ui.type(screen.getByLabelText("Required skills"), "SQL");
+  await ui.click(button("Apply filters"));
+  await waitFor(() =>
+    expect(
+      requests.some(
+        (r) =>
+          r.url.includes("work_mode=hybrid") &&
+          r.url.includes("job_type=full-time") &&
+          r.url.includes("experience_level=entry") &&
+          r.url.includes("skill=SQL") &&
+          r.url.includes("semantic=true"),
+      ),
+    ).toBe(true),
+  );
 });

@@ -30,10 +30,10 @@ export default function App() {
             ))}
             <Route path="forecast" element={<Forecast />} />
             <Route path="assistant" element={<Assistant />} />
+            <Route path="skill-gap" element={<SkillGap />} />
             <Route element={<ProtectedRoute />}>
               <Route path="dashboard" element={<DashboardPage />} />
               <Route path="saved" element={<Jobs savedOnly />} />
-              <Route path="skill-gap" element={<SkillGap />} />
               <Route path="profile" element={<Profile />} />
               <Route path="settings" element={<Settings />} />
             </Route>

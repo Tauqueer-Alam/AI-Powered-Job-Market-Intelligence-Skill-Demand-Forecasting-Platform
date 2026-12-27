@@ -14,8 +14,17 @@ import {
   endpoint,
 } from "../components/Shared";
 import { Bars, Chart } from "../components/Charts";
+import {
+  ObservedDemand,
+  CategoryOptions,
+  RankingPicker,
+  Growth,
+  SalaryCompare,
+} from "../components/Evidence";
+import { Resume, Roadmap } from "../components/Resume";
 import { skillGroups } from "../components/SkillFilters";
 export function Analytics({ kind }) {
+  const [ranking, setRanking] = useState("demand");
   const [params, setParams] = useSearchParams();
   const [error, setError] = useState("");
   const filters = {
@@ -129,69 +138,79 @@ export function Analytics({ kind }) {
         className={kind === "skills" ? "skill-results" : ""}
         action={
           kind === "skills" && (
-            <select
-              aria-label="Skill category"
-              value={category}
-              onChange={(e) => update({ ...filters, category: e.target.value })}
-            >
-              {skillGroups.map(({ value }) => (
-                <option key={value} value={value}>
-                  {value || "All skills"}
-                </option>
-              ))}
-              <option value="Programming Languages">
-                Programming languages
-              </option>
-            </select>
+            <div className="rank-controls">
+              <RankingPicker value={ranking} change={setRanking} />
+              <select
+                aria-label="Skill category"
+                value={category}
+                onChange={(e) =>
+                  update({ ...filters, category: e.target.value })
+                }
+              >
+                {skillGroups.map(({ value }) => (
+                  <option key={value} value={value}>
+                    {value || "All skills"}
+                  </option>
+                ))}
+                <CategoryOptions />
+              </select>
+            </div>
           )
         }
       >
-        <State query={result}>
-          {(d) => (
-            <>
-              <p>
-                {count(d.metadata.sample_size)} matching listings{" "}
-                {d.metadata.observed_start_date &&
-                  " · " +
-                    formatDate(d.metadata.observed_start_date) +
-                    " – " +
-                    formatDate(d.metadata.observed_end_date)}
-              </p>
-              {kind === "salary" ? (
-                <Salary data={d} />
-              ) : (
-                <>
-                  {kind === "skills" && (
-                    <p>
-                      {count(d.distribution.length)} skills ranked by listing
-                      count. Each listing counts once per skill. Some mentions
-                      come from titles or excerpts.
-                    </p>
-                  )}
-                  <Bars
-                    params={filters}
-                    locations={kind === "locations"}
-                    items={
-                      kind === "skills" || showAll
-                        ? d.distribution
-                        : d.distribution.slice(0, 12)
-                    }
-                  />
-                  {kind === "locations" && d.distribution.length > 12 && (
-                    <button
-                      className="textlink"
-                      onClick={() => expand(!showAll)}
-                    >
-                      {showAll
-                        ? "Show fewer"
-                        : "Show all " + d.distribution.length}
-                    </button>
-                  )}
-                </>
-              )}
-            </>
-          )}
-        </State>
+        {kind === "skills" && ranking !== "demand" ? (
+          <Growth params={filters} ranking={ranking} category={category} />
+        ) : (
+          <State query={result}>
+            {(d) => (
+              <>
+                <p>
+                  {count(d.metadata.sample_size)} matching listings{" "}
+                  {d.metadata.observed_start_date &&
+                    " · " +
+                      formatDate(d.metadata.observed_start_date) +
+                      " – " +
+                      formatDate(d.metadata.observed_end_date)}
+                </p>
+                {kind === "salary" ? (
+                  <>
+                    <Salary data={d} />
+                    <SalaryCompare filters={filters} />
+                  </>
+                ) : (
+                  <>
+                    {kind === "skills" && (
+                      <p>
+                        {count(d.distribution.length)} skills ranked by listing
+                        count. Each listing counts once per skill. Some mentions
+                        come from titles or excerpts.
+                      </p>
+                    )}
+                    <Bars
+                      params={filters}
+                      locations={kind === "locations"}
+                      items={
+                        kind === "skills" || showAll
+                          ? d.distribution
+                          : d.distribution.slice(0, 12)
+                      }
+                    />
+                    {kind === "locations" && d.distribution.length > 12 && (
+                      <button
+                        className="textlink"
+                        onClick={() => expand(!showAll)}
+                      >
+                        {showAll
+                          ? "Show fewer"
+                          : "Show all " + d.distribution.length}
+                      </button>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </State>
+        )}
       </Panel>
     </>
   );
@@ -214,6 +233,33 @@ function Salary({ data }) {
   }, {});
   return (
     <>
+      {data.verified_summary?.median_salary != null && (
+        <div className="pay-head">
+          <h2>
+            Median{" "}
+            {data.verified_summary.salary_period === "year" ? "annual " : ""}
+            salary ·{" "}
+            {data.verified_summary.currency === "INR" &&
+            data.verified_summary.salary_period === "year"
+              ? "₹" +
+                count(data.verified_summary.median_salary / 100000) +
+                " LPA"
+              : count(data.verified_summary.median_salary) +
+                " " +
+                data.verified_summary.currency}
+          </h2>
+          <p>
+            {count(data.verified_summary.valid_salary_records)} comparable
+            reports out of {count(data.metadata.sample_size)} postings (
+            {Math.round(
+              (1000 * data.verified_summary.valid_salary_records) /
+                data.metadata.sample_size,
+            ) / 10}
+            % coverage) · Mean {count(data.verified_summary.average_salary)}{" "}
+            {data.verified_summary.currency}
+          </p>
+        </div>
+      )}
       <div className="salary-breakdown">
         {Object.entries(bands).map(([label, n]) => (
           <div key={label}>
@@ -274,6 +320,8 @@ function Salary({ data }) {
 }
 export function Forecast() {
   const [params] = useSearchParams();
+  const scope = { role: params.get("role"), location: params.get("location") };
+  const [measure, measureBy] = useState("share_percent");
   const catalog = useData(endpoint("skills", { limit: 100 })),
     [chosen, select] = useState(""),
     [frequency, change] = useState(
@@ -285,7 +333,9 @@ export function Forecast() {
       ?.skill_id ||
     catalog.data?.[0]?.skill_id;
   const response = useData(
-    skill ? endpoint("forecasts/skills/" + skill, { frequency }) : null,
+    skill
+      ? endpoint("forecasts/skills/" + skill, { frequency, ...scope })
+      : null,
   );
   const { user } = useAuth(),
     [training, setTraining] = useState({}),
@@ -297,6 +347,7 @@ export function Forecast() {
         endpoint("forecasts/skills/" + skill + "/train", {
           frequency,
           horizon,
+          ...scope,
         }),
         null,
         { timeout: 180000 },
@@ -349,6 +400,16 @@ export function Forecast() {
                     <option value="weekly">Weekly</option>
                   </select>
                 </label>
+                <label>
+                  Measure
+                  <select
+                    value={measure}
+                    onChange={(e) => measureBy(e.target.value)}
+                  >
+                    <option value="share_percent">Share of postings (%)</option>
+                    <option value="observed_job_count">Listing count</option>
+                  </select>
+                </label>
                 {user?.role === "admin" && (
                   <>
                     <label>
@@ -363,7 +424,12 @@ export function Forecast() {
                       />
                     </label>
                     <button
-                      disabled={training.busy || horizon < 1 || horizon > 52}
+                      disabled={
+                        response.data?.status === "insufficient_history" ||
+                        training.busy ||
+                        horizon < 1 ||
+                        horizon > 52
+                      }
                       className="primary"
                       onClick={train}
                     >
@@ -393,22 +459,33 @@ export function Forecast() {
                     </p>
                     <progress
                       value={Math.min(
-                        result.historical.length,
+                        result.eligible_periods ?? 0,
                         result.required_observations,
                       )}
                       max={result.required_observations}
                       aria-label="Observation coverage"
                     />
-                    <p>{result.limitation}</p>
-                    <h2>Observed listings</h2>
                     <p>
-                      Latest available periods, with gaps omitted. Each point is
-                      one observed period.
+                      {result.eligible_periods ?? 0} comparable completed
+                      periods. {result.limitation}
                     </p>
-                    <Chart
-                      interval={frequency}
-                      rows={result.historical.slice(-24)}
-                      field="observed_job_count"
+                    <h2>
+                      {measure === "share_percent"
+                        ? "Share of postings (%)"
+                        : "Observed listings"}
+                    </h2>
+                    <p>
+                      {[scope.role, scope.location].filter(Boolean).join(" · ")}{" "}
+                      {scope.role || scope.location ? " · " : ""}
+                      Each skill counts once per posting. Only Greenhouse and
+                      Ashby publication dates are included. Latest 12 calendar
+                      periods, newest first. Stripes mark samples below 20.
+                      Partial periods are descriptive only.
+                    </p>
+                    <ObservedDemand
+                      points={result.historical}
+                      measure={measure}
+                      frequency={frequency}
                     />
                     {result.forecast.length > 0 && (
                       <div className="purple">
@@ -416,12 +493,39 @@ export function Forecast() {
                         <p>
                           Trained through {formatDate(result.training_through)}
                         </p>
+                        {result.validation_metrics?.selected_test_metrics && (
+                          <p>
+                            Rolling backtest · Mean absolute error{" "}
+                            {count(
+                              result.validation_metrics.selected_test_metrics
+                                .mae,
+                            )}{" "}
+                            listings · RMSE{" "}
+                            {count(
+                              result.validation_metrics.selected_test_metrics
+                                .rmse,
+                            )}{" "}
+                            listings
+                          </p>
+                        )}
                         <Chart
                           rows={result.forecast}
                           interval={frequency}
                           field="predicted_job_count"
                           label="Estimated listings"
                         />
+                        <h3>80% empirical prediction intervals</h3>
+                        {result.forecast.map((row) => (
+                          <div key={row.period} className="evidence-line">
+                            <span>{formatDate(row.period)}</span>
+                            <b>
+                              {row.predicted_job_count} listings ·{" "}
+                              {row.lower_bound == null
+                                ? "Too few backtests"
+                                : row.lower_bound + " – " + row.upper_bound}
+                            </b>
+                          </div>
+                        ))}
                       </div>
                     )}
                     <details>
@@ -439,6 +543,13 @@ export function Forecast() {
                           </span>
                           <b>
                             {row.observed_job_count ?? row.predicted_job_count}
+                            {row.total_postings != null &&
+                              " of " +
+                                row.total_postings +
+                                " · " +
+                                row.share_percent +
+                                "%" +
+                                (row.comparable ? "" : " · descriptive only")}
                           </b>
                         </div>
                       ))}
@@ -454,21 +565,26 @@ export function Forecast() {
   );
 }
 export function SkillGap() {
-  const profile = useData(endpoint("auth/me/profile"));
+  const { user, loading } = useAuth();
+  const profile = useData(user ? endpoint("auth/me/profile") : null);
+  const [reading, setReading] = useState(false);
   const [report, set] = useState({});
   async function submit(e) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     set({ busy: true });
     try {
-      const { data } = await api.post(endpoint("skills/gap"), {
-        target_role: form.get("role").trim(),
-        existing_skills: form
-          .get("skills")
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-      });
+      const { data } = await api.post(
+        endpoint(user ? "skills/gap" : "skills/gap/preview"),
+        {
+          target_role: form.get("role").trim(),
+          existing_skills: form
+            .get("skills")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+        },
+      );
       set({ data });
     } catch (e) {
       set({ error: message(e) });
@@ -481,12 +597,20 @@ export function SkillGap() {
         title="Skill gap"
         subtitle="Compare your skills with those mentioned in a target role."
       >
-        <Link className="secondary" to="/profile">
-          Edit profile
-        </Link>
+        {user ? (
+          <Link className="secondary" to="/profile">
+            Edit profile
+          </Link>
+        ) : (
+          <span className="badge">Guest demo</span>
+        )}
       </Header>
       <Panel>
-        <State query={profile}>
+        <State
+          query={
+            user ? profile : { loading, data: { target_role: "", skills: [] } }
+          }
+        >
           {(p) => (
             <form className="stack" onSubmit={submit}>
               <label>
@@ -500,6 +624,7 @@ export function SkillGap() {
                   placeholder="e.g. Data analyst"
                 />
               </label>
+              <Resume onBusy={setReading} />
               <label>
                 Existing skills, separated by commas
                 <input
@@ -508,7 +633,7 @@ export function SkillGap() {
                   placeholder="e.g. Python, Excel"
                 />
               </label>
-              <button disabled={report.busy} className="primary">
+              <button disabled={report.busy || reading} className="primary">
                 {report.busy ? "Comparing…" : "Compare skills"}
               </button>
               <Notice error={report.error} />
@@ -528,6 +653,7 @@ export function SkillGap() {
             </Empty>
           ) : (
             <>
+              <Roadmap report={r} />
               <h2>Matched skills</h2>
               <div className="tags">
                 {r.matched_skills.length
@@ -540,7 +666,12 @@ export function SkillGap() {
                   <div className="split summary" key={s.skill}>
                     <Link
                       className="textlink"
-                      to={"/jobs?skill=" + encodeURIComponent(s.skill)}
+                      to={
+                        "/jobs?role=" +
+                        encodeURIComponent(r.target_role) +
+                        "&skill=" +
+                        encodeURIComponent(s.skill)
+                      }
                     >
                       {s.skill}
                     </Link>

@@ -59,13 +59,15 @@ def train_skill_forecast(
     skill_id: UUID,
     frequency: ForecastFrequency = Query(default="monthly"),
     horizon: int = Query(default=3, ge=1, le=52),
-    role: str | None = Query(default=None, max_length=100),
-    location: str | None = Query(default=None, max_length=80),
+    role: str | None = Query(default=None, max_length=200),
+    location: str | None = Query(default=None, max_length=160),
     session: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> ForecastTrainingResponse:
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Forecast training requires administrator access")
+    if len(role or "") > 120 or len(location or "") > 80:
+        raise HTTPException(status_code=422, detail="Shorten the title or location for a saved model.")
     settings = get_settings()
     skill, observations, result = evaluate_skill_forecast(
         session,
@@ -117,8 +119,8 @@ def train_skill_forecast(
 def read_skill_forecast(
     skill_id: UUID,
     frequency: ForecastFrequency = Query(default="monthly"),
-    role: str | None = Query(default=None, max_length=100),
-    location: str | None = Query(default=None, max_length=80),
+    role: str | None = Query(default=None, max_length=200),
+    location: str | None = Query(default=None, max_length=160),
     session: Session = Depends(get_db),
 ) -> StoredForecastResponse:
     skill, observations, forecasts = get_publishable_forecasts(

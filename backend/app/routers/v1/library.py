@@ -3,7 +3,7 @@ from uuid import UUID
 from typing import Literal
 from fastapi import HTTPException
 from app.services.lifecycle import availability
-from app.services.retrieval import parse_search, require_skills, search_jobs
+from app.services.retrieval import infer_conditions, parse_search, require_skills, search_jobs
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
@@ -26,6 +26,7 @@ class LibraryPage(BaseModel):
     total_results: int
     page: int
     page_size: int
+    interpreted: list[str] = []
 
 
 @router.get("/library")
@@ -55,8 +56,15 @@ def library(
             salary_min is not None and salary_max is not None and salary_min > salary_max):
         raise HTTPException(422, detail="Check the minimum and maximum dates or salaries.")
     term, names = q.strip(), [s.strip() for s in skill.split(",") if s.strip()]
+    interpreted = []
     if semantic and term:
+        term, inferred_mode, inferred_type = infer_conditions(term)
         term, city, level, skills = parse_search(term)
+        interpreted = [v for v in (term, city if not location else None, level if not experience_level else None,
+                       inferred_type if not job_type else None, inferred_mode if not work_mode else None,
+                       *skills) if v]
+        work_mode = work_mode or inferred_mode
+        job_type = job_type or inferred_type
         location = location or city
         experience_level = experience_level or level
         names.extend(skills)
@@ -96,7 +104,7 @@ def library(
         .offset((page - 1) * page_size).limit(page_size)
     )
     return LibraryPage(jobs=[_orm_to_read(row) for row in rows], total_results=total,
-                       page=page, page_size=page_size)
+                       page=page, page_size=page_size, interpreted=interpreted)
 
 
 @router.get("/saved")

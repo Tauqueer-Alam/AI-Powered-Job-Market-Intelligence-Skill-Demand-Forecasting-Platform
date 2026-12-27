@@ -492,6 +492,8 @@ def test_evidence_import_drilldown_and_safety(workspace, monkeypatch):
                   salary_min=500000, work_mode="hybrid", job_type="full-time", semantic=True)
     result = client.get(path, params=params).json()
     assert result["total_results"] == 1
+    assert result["interpreted"] == ["developer", "Gurugram", "entry", "Python"]
+    assert client.get(path, params=dict(q="remote Python jobs", semantic=True)).json()["total_results"] == 0
     assert client.get(path, params=dict(params, salary_min=610000)).json()["total_results"] == 0
     assert client.get(path, params=dict(params, skill="Java")).json()["total_results"] == 0
     for dimension in ["role", "company", "location", "experience", "skill"]:
@@ -510,6 +512,7 @@ def test_evidence_import_drilldown_and_safety(workspace, monkeypatch):
     assert client.get("/api/v1/analytics/data-sources").json()["indexed_jobs"] == 1
     answer = client.post("/api/v1/assistant/public/messages", json={"content": "Python jobs in Gurgaon"}).json()
     assert any(c["source_type"] == "job_listing" for c in answer["citations"])
+    assert "1 recently seen" in answer["answer"]
     preview = client.post("/api/v1/skills/gap/preview", json={"target_role": "developer", "existing_skills": ["Python"]})
     assert preview.json()["matched_skills"] == ["Python"]
 
@@ -534,3 +537,26 @@ def test_archive_dates_stay_out_of_trends_and_skill_shares(workspace):
         forecast = client.get(f"/api/v1/forecasts/skills/{skill}?frequency={freq}").json()
         assert forecast["historical"][0]["share_percent"] == 50 and forecast["eligible_periods"] == 0
         assert not forecast["forecast"]
+
+
+def test_partial_board_invalidates_comparability_and_gaps_reset_training(workspace):
+    from datetime import datetime, UTC, timedelta
+    from app.services.evidence import coverage, panel_days
+    from app.models.entities import FeedCheck
+    from app.services.forecasting import training_window, DemandObservation
+    import pandas as pd
+    _, db = workspace
+    today = datetime.now(UTC).date()
+    with db.begin() as session:
+        for day in [today - timedelta(days=1), today - timedelta(days=2)]:
+            for name in ["first", "second"]:
+                interrupted = day == today - timedelta(days=1) and name == "second"
+                session.add(FeedCheck(day=day, board=name, source="greenhouse",
+                                      checked_at=datetime.now(UTC), listings=11,
+                                      status="partial" if interrupted else "complete"))
+    with db() as session:
+        start, end = today - timedelta(days=2), today - timedelta(days=1)
+        assert not coverage(panel_days(session, start, end), start, end)
+    periods = [pd.Period(today, freq="M") - n for n in (4, 3, 1, 0)]
+    records = [DemandObservation(p.start_time.date(), 8, 55, "a") for p in periods]
+    assert training_window(records, "monthly") == [records[2]]

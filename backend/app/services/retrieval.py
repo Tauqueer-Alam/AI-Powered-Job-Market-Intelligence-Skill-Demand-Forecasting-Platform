@@ -44,6 +44,22 @@ def parse_search(text):
     return " ".join(remainder), canonical_city(city.group()) if city else None, level, skills
 
 
+def infer_conditions(text):
+    """Recognize explicit work arrangements separately from the role."""
+    mode = kind = None
+    for value, pattern in (("hybrid", r"\bhybrid\b"), ("remote", r"\bremote\b|\bwork from home\b"),
+                           ("on-site", r"\bon[ -]?site\b")):
+        if re.search(pattern, text, re.I):
+            mode, text = value, re.sub(pattern, " ", text, flags=re.I)
+            break
+    for value, pattern in (("full-time", r"\bfull[ -]?time\b"), ("part-time", r"\bpart[ -]?time\b"),
+                           ("internship", r"\binternships?\b")):
+        if re.search(pattern, text, re.I):
+            kind, text = value, re.sub(pattern, " ", text, flags=re.I)
+            break
+    return text, mode, kind
+
+
 def require_skills(query, names):
     for name in set(names):
         skill = resolve_skill(name)
@@ -98,20 +114,25 @@ def search_jobs(session, query, text, *, semantic):
 def relevant_jobs(session, rag, question, role=None, place=None, vacancies=False):
     from app.services.analytics import AnalyticsFilters, matching_job_ids
     from app.services.lifecycle import availability
-    term, city, level, skills = parse_search(question)
+    text, mode, kind = infer_conditions(question)
+    term, city, level, skills = parse_search(text)
     filters = AnalyticsFilters(role=role, location=place or city, experience_level=level)
     query = select(Job.id).where(Job.id.in_(matching_job_ids(session, filters)),
                                  Job.description.is_not(None), availability() == "active")
     if vacancies:
-        query = require_skills(query, skills)
+        query = require_skills(query, skills[:12])
+        if mode:
+            query = query.where(Job.work_mode == mode)
+        if kind:
+            query = query.where(Job.employment_type == kind)
     candidates = set(session.scalars(query))
     ids = closest(session, rag, question, candidates, 3)
     if not ids:
-        return []
+        return len(candidates), []
     result = session.execute(select(Job.id, Job.title, Company.name, Job.location, Job.description)
                              .outerjoin(Company).where(Job.id.in_(ids)))
     lookup = {row.id: row for row in result}
-    return [dict(source_type="job_listing", source_id=str(i),
+    return len(candidates), [dict(source_type="job_listing", source_id=str(i),
                  title=f"{lookup[i].title} · {lookup[i].name or 'Employer'}",
                  data=dict(location=lookup[i].location, excerpt=lookup[i].description[:800]))
             for i in ids if i in lookup]

@@ -57,6 +57,139 @@ function Company({ job }) {
     </span>
   );
 }
+function dateLabel(job) {
+  return job.source === "youth4work"
+    ? "Archive date "
+    : job.source === "lever"
+      ? "Created "
+      : "Posted ";
+}
+const selectFilters = {
+  experience_level: [
+    "Experience",
+    {
+      entry: "Fresher / Junior",
+      mid: "Mid-level",
+      senior: "Senior",
+      lead: "Lead",
+      executive: "Executive",
+      unspecified: "Unspecified",
+    },
+  ],
+  job_type: [
+    "Job type",
+    {
+      internship: "Internship",
+      "full-time": "Full-time",
+      "part-time": "Part-time",
+    },
+  ],
+  work_mode: [
+    "Work mode",
+    { remote: "Remote", hybrid: "Hybrid", "on-site": "On-site" },
+  ],
+  status: [
+    "Listing status",
+    {
+      active: "Active",
+      expired: "Expired",
+      removed: "Removed",
+      unverified: "Unverified",
+    },
+  ],
+};
+function SearchFilters({ query }) {
+  return (
+    <details
+      className="job-filters"
+      open={Object.keys({
+        ...selectFilters,
+        skill: 1,
+        start_date: 1,
+        end_date: 1,
+        salary_min: 1,
+        salary_max: 1,
+        role: 1,
+      }).some((k) => query.get(k))}
+    >
+      <summary>More filters</summary>
+      <div className="job-filter-grid">
+        {Object.entries(selectFilters).map(([key, [title, options]]) => (
+          <label key={key}>
+            {title}
+            <select name={key} defaultValue={query.get(key) || ""}>
+              <option value="">Any</option>
+              {Object.entries(options).map(([v, l]) => (
+                <option value={v} key={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <label>
+          Minimum ₹ / year
+          <input
+            name="salary_min"
+            type="number"
+            min={0}
+            max={1e12}
+            defaultValue={query.get("salary_min") || ""}
+          />
+        </label>
+        <label>
+          Maximum ₹ / year
+          <input
+            name="salary_max"
+            type="number"
+            min={0}
+            max={1e12}
+            defaultValue={query.get("salary_max") || ""}
+          />
+        </label>
+        <label>
+          Posted from
+          <input
+            type="date"
+            name="start_date"
+            defaultValue={query.get("start_date") || ""}
+          />
+        </label>
+        <label>
+          Posted to
+          <input
+            type="date"
+            name="end_date"
+            defaultValue={query.get("end_date") || ""}
+          />
+        </label>
+        <label>
+          Required skills
+          <input
+            name="skill"
+            maxLength={400}
+            placeholder="Python, SQL"
+            defaultValue={query.get("skill") || ""}
+          />
+        </label>
+        <label>
+          Job title contains
+          <input
+            name="role"
+            maxLength={200}
+            defaultValue={query.get("role") || ""}
+          />
+        </label>
+      </div>
+      <p>
+        Each skill must be mentioned. Salary filters match overlapping reported
+        annual ranges. Dated searches exclude archive and creation dates.
+        Experience is inferred from the listing.
+      </p>
+      <button className="primary">Apply filters</button>
+    </details>
+  );
+}
 export function JobList({ jobs, compact = false, attribution }) {
   if (!jobs.length) return <Empty>No jobs match this search.</Empty>;
   return (
@@ -81,6 +214,10 @@ export function JobList({ jobs, compact = false, attribution }) {
                   country={job.country_code}
                   attribution={attribution}
                 />
+                {job.availability && (
+                  <span className="availability">{job.availability}</span>
+                )}
+                {job.work_mode && <span>{job.work_mode}</span>}
                 {job.employment_type && <span>{job.employment_type}</span>}
                 {job.last_seen_at && (
                   <span>Last seen {formatDate(job.last_seen_at)}</span>
@@ -109,7 +246,7 @@ export function JobList({ jobs, compact = false, attribution }) {
             )}
           </div>
           <time dateTime={job.posted_at || undefined}>
-            {!compact && job.posted_at && "Posted "}
+            {!compact && job.posted_at && dateLabel(job)}
             {formatDate(job.posted_at, !compact)}
           </time>
           {job.id && <Save job={job} />}
@@ -163,6 +300,12 @@ export function Jobs({ savedOnly = false }) {
           : null
         : endpoint("jobs/library", {
             q,
+            semantic: q ? true : null,
+            job_type: query.get("job_type"),
+            work_mode: query.get("work_mode"),
+            status: query.get("status"),
+            salary_min: query.get("salary_min"),
+            salary_max: query.get("salary_max"),
             location,
             role,
             experience_level: experience,
@@ -192,22 +335,9 @@ export function Jobs({ savedOnly = false }) {
     }
     next.delete("source");
     if (mode === "recent") next.set("recently_seen", "true");
-    if (
-      q === next.get("q") &&
-      location === next.get("location") &&
-      mode === initialMode &&
-      !skill &&
-      !role &&
-      !experience &&
-      !dates.start_date &&
-      !dates.end_date &&
-      !query.get("exact_location") &&
-      page === 1
-    ) {
-      results.retry();
-      return;
-    }
-    update(next);
+    for (const [k, v] of [...next]) if (!v.trim()) next.delete(k);
+    if (next.toString() === query.toString()) results.retry();
+    else update(next);
   }
   if (savedOnly)
     return (
@@ -291,7 +421,14 @@ export function Jobs({ savedOnly = false }) {
           >
             Search
           </button>
+          {!live && <SearchFilters query={query} />}
         </form>
+        {!live && (
+          <small className="search-example">
+            Try “Entry-level Python developer jobs in Gurugram”. Natural search
+            uses job text and skill mentions.
+          </small>
+        )}
         {live && (
           <p>
             JSearch receives your keywords, location and country via RapidAPI.
@@ -350,6 +487,13 @@ export function Jobs({ savedOnly = false }) {
                   </span>
                 </div>
                 {data.data_mode === "demo" && <p>{data.notice}</p>}
+                {!live && data.interpreted?.length > 0 && (
+                  <p className="search-example">
+                    Search interpreted as {data.interpreted.join(" · ")}.{" "}
+                    {data.total_results === 0 &&
+                      "Try removing a location or experience requirement."}
+                  </p>
+                )}
                 <JobList jobs={data.jobs} attribution={data.attribution} />
                 {!live && (page > 1 || data.total_results > data.page_size) && (
                   <div className="pagination">
@@ -412,7 +556,11 @@ export function JobDetails() {
             </div>
             <Header
               title={j.title}
-              subtitle={[j.company_name, j.location, formatDate(j.posted_at)]
+              subtitle={[
+                j.company_name,
+                j.location,
+                j.posted_at && dateLabel(j) + formatDate(j.posted_at),
+              ]
                 .filter(Boolean)
                 .join(" · ")}
             />
@@ -422,6 +570,10 @@ export function JobDetails() {
                 <span>Last seen {formatDate(j.last_seen_at)}</span>
               )}
               {j.employment_type}
+              {j.work_mode && <span>{j.work_mode}</span>}
+              {j.availability && (
+                <span className="availability">{j.availability}</span>
+              )}
               <span>
                 {j.demo_data
                   ? "Fictional example"

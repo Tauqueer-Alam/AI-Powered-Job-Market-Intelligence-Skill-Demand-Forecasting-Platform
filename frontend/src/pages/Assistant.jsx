@@ -258,15 +258,26 @@ function Conversation({ user, compact }) {
                 <div>{r.content}</div>
                 {r.citations?.length > 0 && (
                   <div className="citations">
-                    {r.citations.map((c, j) => (
-                      <span key={j} title={c.source_type}>
-                        <BookOpen size={12} />
-                        {c.title.replace(/\.md$/, "").replaceAll("_", " ")}
-                        {c.chunk_index != null
-                          ? " · " + (c.chunk_index + 1)
-                          : ""}
-                      </span>
-                    ))}
+                    {r.citations.map((c, j) =>
+                      c.source_type === "job_listing" ? (
+                        <Link
+                          key={j}
+                          className="textlink"
+                          to={"/jobs/" + encodeURIComponent(c.source_id)}
+                        >
+                          <BookOpen size={12} />
+                          {c.title}
+                        </Link>
+                      ) : (
+                        <span key={j} title={c.source_type}>
+                          <BookOpen size={12} />
+                          {c.title.replace(/\.md$/, "").replaceAll("_", " ")}
+                          {c.chunk_index != null
+                            ? " · " + (c.chunk_index + 1)
+                            : ""}
+                        </span>
+                      ),
+                    )}
                   </div>
                 )}
               </article>

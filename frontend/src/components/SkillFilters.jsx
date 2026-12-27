@@ -21,7 +21,7 @@ export default function SkillFilters({
   const customDates =
     (from || "") !== (dates.start_date || "") ||
     (to || "") !== (dates.end_date || "");
-  const summary = [role, location];
+  const summary = [role !== dates.role && (role || "All roles"),location !== dates.location && (location || "All locations")];
   if (customDates) {
     if (from && to) summary.push(formatDate(from) + " – " + formatDate(to));
     else if (from) summary.push("From " + formatDate(from));

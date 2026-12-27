@@ -14,12 +14,15 @@ DATED_BOARDS = ("greenhouse", "ashby")
 
 def panel_days(session, start: date, end: date):
     panels = defaultdict(set)
+    interrupted = set()
     for row in session.scalars(select(FeedCheck).where(
         FeedCheck.day.between(start, end), FeedCheck.source.in_(DATED_BOARDS),
     )):
         if row.status == "complete":
             panels[row.day].add((row.source, row.board))
-    return {day: sha256(repr(sorted(names)).encode()).hexdigest() for day, names in panels.items()}
+        else:
+            interrupted.add(row.day)
+    return {day: sha256(repr(sorted(names)).encode()).hexdigest() for day, names in panels.items() if day not in interrupted}
 
 
 def coverage(days, first: date, last: date):

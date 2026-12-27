@@ -38,6 +38,12 @@ import { JobList } from "./Jobs";
 import { useSaved } from "../components/AppShell";
 import Assistant from "./Assistant";
 import { SalaryPreview, DemandPreview } from "../components/MarketPreviews";
+import {
+  Coverage,
+  CategoryOptions,
+  Growth,
+  RankingPicker,
+} from "../components/Evidence";
 import "./dashboard.css";
 const metrics = [
   ["count", "Job listings", "total_jobs", BriefcaseBusiness, "green"],
@@ -96,6 +102,8 @@ export default function DashboardPage() {
     [chartChoices, setChartChoices] = useState({}),
     [selectedSource, setSource] = useState(null),
     [growthInfo, showGrowth] = useState(false),
+    [global, setGlobal] = useState({}),
+    [ranking, setRanking] = useState("demand"),
     [skillCategory, setSkillCategory] = useState("Technical Skills"),
     [skillFilters, setSkillFilters] = useState({}),
     [range, select] = useState(0);
@@ -107,6 +115,7 @@ export default function DashboardPage() {
     else start.setUTCDate(start.getUTCDate() - range + 1);
   }
   const params = {
+    ...global,
     start_date: start?.toISOString().slice(0, 10),
     end_date:
       range && anchor ? new Date(anchor).toISOString().slice(0, 10) : null,
@@ -136,7 +145,9 @@ export default function DashboardPage() {
   const providers = sources.data?.providers || [];
   const names = [
     ...new Set([
-      ...providers.map((p) => p.provider),
+      ...providers
+        .map((p) => p.provider)
+        .filter((name) => ["greenhouse", "ashby"].includes(name)),
       ...feeds.map((f) => f.source),
     ]),
   ];
@@ -167,7 +178,13 @@ export default function DashboardPage() {
   let growthLabel = "—";
   if (growth != null)
     growthLabel = (growth > 0 ? "+" : "") + count(growth) + "%";
-  else if (data) growthLabel = range ? "All time only" : "Awaiting comparison";
+  else if (data)
+    growthLabel =
+      global.role || global.location
+        ? "Unfiltered only"
+        : range
+          ? "All time only"
+          : "Awaiting comparison";
   const week =
     growth != null && data.growth_as_of
       ? growthWindow(data.growth_as_of)
@@ -209,7 +226,7 @@ export default function DashboardPage() {
             value={range}
             onChange={(e) => {
               select(Number(e.target.value));
-              setSkillFilters(({ role, location }) => ({ role, location }));
+              setSkillFilters(({ start_date, end_date, ...rest }) => rest);
             }}
           >
             <option value={0}>All time</option>
@@ -231,6 +248,40 @@ export default function DashboardPage() {
           Export CSV
         </button>
       </Header>
+      <form
+        className="scope-filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const inputs = new FormData(e.currentTarget);
+          setGlobal({
+            role: inputs.get("role").trim(),
+            location: inputs.get("location").trim(),
+          });
+          setSkillFilters({});
+        }}
+        onReset={() => {
+          setGlobal({});
+          setSkillFilters({});
+          select(0);
+        }}
+      >
+        <input
+          name="role"
+          aria-label="Overview role"
+          maxLength={200}
+          placeholder="All job titles"
+        />
+        <input
+          name="location"
+          aria-label="Overview location"
+          maxLength={160}
+          placeholder="All locations"
+        />
+        <button className="secondary">Apply to overview</button>
+        <button type="reset" className="textlink">
+          Reset overview
+        </button>
+      </form>
       <Notice {...overall} />
       <Notice {...sources} />
       <section className="metrics" aria-label="Market totals">
@@ -306,8 +357,8 @@ export default function DashboardPage() {
       <div className="growth-info" id="growth-info" hidden={!growthInfo}>
         Job growth compares repeated collections from the same Greenhouse
         employer boards seven days apart.{" "}
-        {range ? (
-          "Choose All time to see the latest weekly comparison."
+        {range || global.role || global.location ? (
+          "Clear overview filters to see the latest weekly comparison."
         ) : growth == null ? (
           <>
             {data?.growth_as_of && (
@@ -355,7 +406,8 @@ export default function DashboardPage() {
               onChange={(e) => setSource(e.target.value)}
             >
               <option value="">
-                All sources ({count(trends.data?.metadata?.dated_sample_size)})
+                Publication dates (
+                {count(trends.data?.metadata?.dated_sample_size)})
               </option>
               {names.map((name) => (
                 <option key={name} value={name}>
@@ -442,32 +494,55 @@ export default function DashboardPage() {
           action={<More to={withParams("/analytics/skills", skillParams)} />}
         >
           <SkillFilters
-            key={range}
+            key={JSON.stringify(params)}
             category={skillCategory}
             onCategory={setSkillCategory}
             filters={skillParams}
             dates={params}
             onApply={setSkillFilters}
           />
-          <State query={skills}>
-            {(s) => (
-              <>
-                <p className="skill-sample" aria-live="polite">
-                  Share of {count(s.metadata.sample_size)} matching{" "}
-                  {s.metadata.sample_size === 1 ? "listing" : "listings"}
-                </p>
-                <Bars
-                  params={skillParams}
-                  items={s.distribution}
-                  total={s.metadata.sample_size}
-                />
-              </>
-            )}
-          </State>
+          <div className="rank-controls">
+            <select
+              aria-label="Detailed skill category"
+              value={skillCategory}
+              onChange={(e) => setSkillCategory(e.target.value)}
+            >
+              <option value="">All categories</option>
+              <option value="Technical Skills">All technical</option>
+              <option value="Soft Skills">Soft skills</option>
+              <CategoryOptions />
+            </select>
+            <RankingPicker value={ranking} change={setRanking} />
+          </div>
+          {ranking !== "demand" ? (
+            <Growth
+              params={skillParams}
+              category={skillCategory}
+              ranking={ranking}
+              limit={5}
+            />
+          ) : (
+            <State query={skills}>
+              {(s) => (
+                <>
+                  <p className="skill-sample" aria-live="polite">
+                    Share of {count(s.metadata.sample_size)} matching{" "}
+                    {s.metadata.sample_size === 1 ? "listing" : "listings"}
+                  </p>
+                  <Bars
+                    params={skillParams}
+                    items={s.distribution}
+                    total={s.metadata.sample_size}
+                  />
+                </>
+              )}
+            </State>
+          )}
         </Panel>
         <SalaryPreview params={params} />
-        <DemandPreview feeds={range ? [] : feeds} />
+        <DemandPreview params={params} feeds={range ? [] : feeds} />
         <Assistant compact />
+        <Coverage sources={sources} />
       </div>
       <div className="overview-grid">
         <Panel

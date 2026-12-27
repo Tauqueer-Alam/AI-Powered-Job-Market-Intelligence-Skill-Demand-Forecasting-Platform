@@ -1,5 +1,18 @@
 # TalentTrend AI verification
 
+## Public release on 27 December 2026
+
+| Check | Observed result |
+| --- | --- |
+| Automated checks | 130 backend tests and 39 frontend tests passed. The Python suite reported 546 warnings during repeated model fitting. Vite flagged the lazy-loaded PDF module at 501 kB before compression. |
+| Database | Rehearsed the migration on a temporary Neon branch, then upgraded the main database to `8c72d41fac50`. Both checks preserved all 2,028 existing listings. |
+| [Expanded collection](https://github.com/Tauqueer-Alam/AI-Powered-Job-Market-Intelligence-Skill-Demand-Forecasting-Platform/actions/runs/51989989522) | The daily workflow ran manually. The archive reached 2,272 records across 216 companies, 83 skills and 83 locations. Greenhouse contributed 939 records, Ashby 14, Lever 72 and Youth4work 1,247. The live index held 1,174 job vectors. |
+| Date quality | Trends included 953 employer publication dates. All 1,319 archive and creation dates were excluded. No forecast or skill growth was released without comparable coverage. Forecast intervals and rolling errors were tested on fixtures only. |
+| Pay | 248 comparable INR annual reports, 10.9% coverage and a median of ₹512,500. Verified all five comparison dimensions. |
+| Search and career tools | Guest search returned three clickable job citations for Python jobs in Bengaluru. A synthetic PDF produced four editable skills and a guest roadmap. The comparison request omitted the applicant name. |
+
+These are collection counts at verification time. Cross-provider matching is conservative, so some duplicates can remain. An unverified listing may be closed. The archive is a sample of employers and cannot establish nationwide hiring rates.
+
 ## Public release on 26 December 2026
 
 | Check | Observed result |

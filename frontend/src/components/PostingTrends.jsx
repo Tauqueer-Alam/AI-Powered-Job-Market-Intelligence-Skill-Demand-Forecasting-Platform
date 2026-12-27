@@ -298,8 +298,9 @@ export function PostingTrends({
         <p>
           {source === "greenhouse" &&
             "Greenhouse reports each employer’s first publication date. "}
-          The chart groups archived listings by the date the source supplied.
-          Employers can close a listing after we collect it.
+          Only publication dates enter this chart. Youth4work archive dates and
+          Lever creation dates are excluded. Employers can close a listing after
+          we collect it.
           {clustered &&
             source &&
             clustered.source !== source &&
@@ -311,7 +312,7 @@ export function PostingTrends({
               sourceName(clustered.source) +
               " listings share " +
               formatDate(clustered.peak_date) +
-              ". Choose All sources to include them."}
+              ". Choose Publication dates to include them."}
         </p>
         {sources.length > 0 && (
           <table>

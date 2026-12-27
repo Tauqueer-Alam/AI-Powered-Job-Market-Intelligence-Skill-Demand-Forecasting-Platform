@@ -407,14 +407,14 @@ export default function AppShell() {
             </ul>
           )}
           <p>
-            We check selected Greenhouse employer boards and recent Youth4work
-            listings daily. Older postings stay in the collection and may have
-            closed. Confirm availability on the original site.
+            We check Greenhouse, Ashby and Lever employer boards and sample
+            recent Youth4work listings daily. Older postings may have closed.
+            Confirm availability on the original site.
           </p>
           <p>
-            We count each listing ID once per source. A job may appear on both
-            sites. Shared posting dates can cause spikes, and excerpts can omit
-            skills or pay.
+            We check for duplicate links and matching employer, title, city
+            and date across sources. Some duplicates may remain. Only Greenhouse
+            and Ashby publication dates enter trend charts.
           </p>
           <h3>How your data is used</h3>
           <p>

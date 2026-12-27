@@ -82,7 +82,7 @@ export function Bars({ items, locations = false, params = {}, total }) {
             <div className="track">
               <div style={{ width: width + "%" }} />
             </div>
-            <b>{total ? Math.round(width) + "%" : count(n)}</b>
+            <b>{total ? Math.round(width * 10) / 10 + "%" : count(n)}</b>
           </Link>
         );
       })}

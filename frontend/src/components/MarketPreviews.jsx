@@ -47,15 +47,15 @@ export function SalaryPreview({ params }) {
       }
     >
       <State query={salaries}>
-        {({ verified_summary: summary, groups }) => {
-          if (summary?.average_salary == null)
+        {({ verified_summary: summary, groups, metadata }) => {
+          if (!summary)
             return (
               <Empty>No comparable reported salaries in this range.</Empty>
             );
           const {
             currency,
             salary_period: period,
-            average_salary: average,
+
             valid_salary_records: size,
           } = summary;
           const group = groups.find(
@@ -64,6 +64,10 @@ export function SalaryPreview({ params }) {
               g.currency === currency &&
               g.salary_period === period,
           );
+          const median =
+            summary.median_salary ?? group?.median_representative_salary;
+          if (median == null)
+            return <Empty>No reported median for this selection.</Empty>;
           const quartiles = [
             group?.representative_salary_q1,
             group?.median_representative_salary,
@@ -72,16 +76,20 @@ export function SalaryPreview({ params }) {
           return (
             <div className="salary-body">
               <div>
-                <strong title={count(average) + " " + currency}>
-                  {money(average, currency)}
+                <strong title={count(median) + " " + currency}>
+                  {money(median, currency)}
                 </strong>
                 <p>
                   {period === "year"
-                    ? "Average annual salary"
-                    : "Average pay per " + period}
+                    ? "Median annual salary"
+                    : "Median pay per " + period}
                 </p>
                 <small className="footnote">
                   {count(size)} reported {size === 1 ? "salary" : "salaries"}
+                  {metadata?.sample_size > 0 &&
+                    " · " +
+                      Math.round((1000 * size) / metadata.sample_size) / 10 +
+                      "% coverage"}
                 </small>
               </div>
               {quartiles.every(Number.isFinite) && (
@@ -115,7 +123,13 @@ function Comparison({ results, frequency, feeds }) {
   const periods = [...new Set(series.flat().map((p) => p.period))].sort();
   // Keep missing observations blank. Never plot estimates alongside actuals.
   const shown = predicted ? periods.slice(0, 6) : periods.slice(-6);
-  const key = predicted ? "predicted_job_count" : "observed_job_count";
+  const share =
+    !predicted && series.flat().some((p) => p.share_percent != null);
+  const key = predicted
+    ? "predicted_job_count"
+    : share
+      ? "share_percent"
+      : "observed_job_count";
   const rows = shown.map((period) => ({
     period,
     values: series.map(
@@ -160,7 +174,7 @@ function Comparison({ results, frequency, feeds }) {
         </div>
         {rows.map(({ period, values }) => {
           const detail = results.map(
-            (r, i) => r.skill + " · " + count(values[i]),
+            (r, i) => r.skill + " · " + count(values[i]) + (share ? "%" : ""),
           );
           return (
             <div
@@ -197,7 +211,8 @@ function Comparison({ results, frequency, feeds }) {
         })}
       </div>
       <small className="footnote">
-        {label} listings · All sources
+        {label} {share ? "share of postings (%)" : "listings"} · Publication
+        dates
         {!predicted &&
           (results.every((r) => r.status === "insufficient_history")
             ? " · Forecasts need " +
@@ -216,34 +231,57 @@ function Comparison({ results, frequency, feeds }) {
       {cluster && (
         <small className="footnote">
           {count(cluster.peak_count)} {sourceName(cluster.source)} postings in
-          the archive share {formatDate(cluster.peak_date)}. This can cause a
-          spike in skill mentions.
+          this sample share {formatDate(cluster.peak_date)}. Read small samples
+          with care.
         </small>
       )}
     </>
   );
 }
 
-function useDemand(skill, frequency) {
+function useDemand(skill, frequency, params) {
   return useData(
-    skill ? endpoint("forecasts/skills/" + skill, { frequency }) : null,
+    skill
+      ? endpoint("forecasts/skills/" + skill, {
+          frequency,
+          role: params.role,
+          location: params.location,
+        })
+      : null,
   );
 }
 
-export function DemandPreview({ feeds = [] }) {
+export function DemandPreview({ feeds = [], params = {} }) {
   const catalog = useData(endpoint("skills", { limit: 100 }));
   const [frequency, change] = useState("monthly");
   const [selected, setSelected] = useState([]);
   const ids = selected.length
     ? selected
     : catalog.data?.slice(0, 2).map((s) => String(s.skill_id)) || [];
-  const first = useDemand(ids[0], frequency);
-  const second = useDemand(ids[1], frequency);
+  const first = useDemand(ids[0], frequency, params);
+  const second = useDemand(ids[1], frequency, params);
+  function scope(result) {
+    if (!params.start_date) return result;
+    return {
+      ...result,
+      forecast: [],
+      historical: result.historical.filter(
+        (r) => r.period >= params.start_date && r.period <= params.end_date,
+      ),
+    };
+  }
   return (
     <Panel
       className="demand-preview"
       title={
-        <Link to={withParams("/forecast", { skill: ids[0], frequency })}>
+        <Link
+          to={withParams("/forecast", {
+            skill: ids[0],
+            frequency,
+            role: params.role,
+            location: params.location,
+          })}
+        >
           <ChartColumnIncreasing size={18} />
           Demand forecasting <ArrowUpRight size={14} />
         </Link>
@@ -291,7 +329,7 @@ export function DemandPreview({ feeds = [] }) {
               {(a) =>
                 ids.length === 1 ? (
                   <Comparison
-                    results={[a]}
+                    results={[scope(a)]}
                     frequency={frequency}
                     feeds={feeds}
                   />
@@ -299,7 +337,7 @@ export function DemandPreview({ feeds = [] }) {
                   <State query={second}>
                     {(b) => (
                       <Comparison
-                        results={[a, b]}
+                        results={[scope(a), scope(b)]}
                         frequency={frequency}
                         feeds={feeds}
                       />

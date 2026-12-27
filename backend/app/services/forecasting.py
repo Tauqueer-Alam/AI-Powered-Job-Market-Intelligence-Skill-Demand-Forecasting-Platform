@@ -228,6 +228,8 @@ def get_publishable_forecasts(session, skill_id, *, frequency, role=None, locati
     skill, history, rows = get_stored_forecasts(
         session, skill_id, frequency=frequency, role=role, location=location
     )
+    if len(role or "") > 120 or len(location or "") > 80:
+        return skill, history, []
     if rows:
         window = training_window(history, frequency)
         config = get_settings()

@@ -1,12 +1,6 @@
 import { useEffect, useState, useCallback, Component } from "react";
 import { Link } from "react-router-dom";
-import {
-  AlertCircle,
-  ArrowUpRight,
-  Inbox,
-  LoaderCircle,
-  RefreshCw,
-} from "lucide-react";
+import { AlertCircle, ArrowUpRight, Inbox, RefreshCw } from "lucide-react";
 import { api, message } from "../api/client";
 export function useData(path) {
   const [state, set] = useState({}),
@@ -93,9 +87,10 @@ export function Notice({ error, retry }) {
 }
 export function Loading() {
   return (
-    <div className="loading" role="status">
-      <LoaderCircle className="spin" size={20} />
-      Loading…
+    <div className="skeleton" role="status" aria-label="Loading">
+      <i />
+      <i />
+      <i />
     </div>
   );
 }
@@ -153,6 +148,8 @@ export function Panel({ title, action, children, className = "" }) {
 }
 const names = {
   greenhouse: "Greenhouse",
+  ashby: "Ashby",
+  lever: "Lever",
   youth4work: "Youth4work",
   adzuna: "Adzuna",
   jsearch: "JSearch",
